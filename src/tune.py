@@ -8,6 +8,8 @@ sin ajustar? Usa únicamente el 80 % de entrenamiento; el test no se toca.
 
 1. `RandomizedSearchCV` busca hiperparámetros para Random Forest y HistGradientBoosting.
 2. Los tres modelos se evalúan en folds NUEVOS (otra semilla), los mismos para todos.
+   Son folds nuevos de los MISMOS clientes con los que se buscó, así que el AUC ajustado es algo
+   optimista a favor de los árboles. No cambia la conclusión: ni así superan a la logística.
 3. La diferencia de AUC por fold se contrasta con la corrección de Nadeau y Bengio (2003).
 
 Genera reports/tuning.json y reports/tuning.md.
