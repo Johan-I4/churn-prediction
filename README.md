@@ -87,7 +87,7 @@ Retener a un cliente cuesta menos que conseguir uno nuevo. Dado el perfil de un 
 | Random Forest | `0.8446` | `0.8473` | `−0.0017` | 0.26 |
 | Gradient Boosting (HistGB) | `0.8358` | `0.8497` | `+0.0007` | 0.65 |
 
-**Por qué regresión logística:** no porque gane, sino porque empata. HistGB ajustado queda 0.0007 por encima, una diferencia que no se distingue del azar. A igual rendimiento se eligió la logística, que es más simple y permite explicar cada predicción de forma exacta (ver `/explain`).
+**Por qué regresión logística:** no porque gane, sino porque empata. HistGB ajustado queda 0.0007 por encima, una diferencia que no se distingue del azar, y eso con una comparación algo optimista a favor de los árboles, porque se ajustaron con los mismos clientes. A igual rendimiento se eligió la logística, que es más simple y permite explicar cada predicción de forma exacta (ver `/explain`).
 
 ### Evaluación final en test (umbral = `0.34`)
 

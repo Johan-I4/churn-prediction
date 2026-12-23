@@ -73,7 +73,8 @@ def main(argv=None):
     Z_tr = prep.fit_transform(X_tr)  # se ajusta solo con train
     Z_te = prep.transform(X_te)
 
-    # lr=0.6 es estable aquí: el límite es 2/L ≈ 1.04, con L = λmax(ZᵀZ/n)/4 (curvatura máxima).
+    # lr=0.6 es estable aquí: el límite es 2/L ≈ 1.04, con L = λmax(AᵀA/n)/4 (curvatura máxima)
+    # y A = Z más una columna de unos, la del intercepto.
     scratch = LogisticRegressionScratch(lr=0.6, n_iter=5000, l2=equivalent_l2(1.0, len(Z_tr))).fit(Z_tr, y_tr)
     sk = LogisticRegression(max_iter=1000).fit(Z_tr, y_tr)
 
