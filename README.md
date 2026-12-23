@@ -2,13 +2,12 @@
 
 Modelo que estima qué clientes de una telefónica van a cancelar y decide a quién ofrecer retención según el **beneficio neto**, no según un corte arbitrario de 0.50. Incluye API REST con FastAPI, Docker, 12 consultas SQL, un dashboard en Power BI y pruebas con pytest.
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Tests](https://github.com/Johan-I4/churn-prediction/actions/workflows/tests.yml/badge.svg?branch=main)
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-pipeline-F7931E?logo=scikitlearn&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
-<!-- Cuando agregues GitHub Actions, descomenta esta línea:
-![Tests](https://github.com/Johan-I4/churn-prediction/actions/workflows/tests.yml/badge.svg)
--->
+
 
 ## Resultados clave
 
@@ -19,7 +18,7 @@ Modelo que estima qué clientes de una telefónica van a cancelar y decide a qui
 | **Beneficio simulado en test** | **16,600** con el modelo, 12,250 con una regla simple y −14,350 si se contacta a todos. Supone cliente perdido = 500, oferta = 50 y que la oferta retiene al 30 %; por debajo de 17.8 % la campaña pierde |
 | **Hallazgo de negocio** | Contrato mes a mes con fibra óptica: **54.6 %** de churn, 2.06 veces el promedio |
 
-**Stack:** Python · pandas · scikit-learn · SQLite · FastAPI · Pydantic · RAG (TF-IDF) · Power BI · Docker · pytest
+**Stack:** Python · pandas · scikit-learn · SQLite · FastAPI · Pydantic · RAG (TF-IDF) · Power BI · Docker · pytest · GitHub Actions
 
 > **English summary.** End-to-end churn prediction on the Telco Customer Churn dataset (7,043 customers). Leakage-free scikit-learn pipeline, stratified 5-fold CV across four models, and a cost-based decision threshold (0.34). On the held-out test set: ROC-AUC 0.847 and a simulated net benefit of 16,600, against 12,250 for a simple business rule (assumed: 500 per lost customer, 50 per offer, 30 % offer success; no currency in the dataset). Served through a FastAPI REST API in Docker, with an `/explain` endpoint (exact logistic-regression contributions + TF-IDF retrieval), 12 analytical SQL queries and a Power BI dashboard. Tested with pytest.
 
@@ -177,11 +176,11 @@ Los contratos de entrada y salida están definidos con Pydantic v2 ([`src/schema
 - **RAG mínimo:** [`src/rag/`](src/rag/) divide `docs/knowledge/*.md` por encabezados y recupera los fragmentos más parecidos con TF-IDF. No usa embeddings. Antes descarta los datos de segmentos a los que el cliente no pertenece.
 - **Fuentes que sí influyeron:** `context_sources` cita solo los fragmentos que recibió quien redactó el texto (1 la plantilla, 3 el backend externo).
 - **Texto:** por defecto, plantilla determinista (`LLM_BACKEND=template`, sin red). Hay un backend opcional con la API de Anthropic ([`prompts/explicar_churn.md`](prompts/explicar_churn.md)); si falla, la API vuelve a la plantilla. Ese backend solo se ha probado con un cliente falso, no contra la API real.
-- **Credenciales:** solo por variables de entorno; `.env` está en `.gitignore` y `.dockerignore`.
+- **Credenciales:** solo por variables de entorno; `.env` está en `.gitignore` y `.dockerignore`. No hace falta ninguna para el uso normal (ver [Configuración opcional](#configuración-opcional-env)).
 
 ## Cómo ejecutarlo
 
-Requiere Python 3.10 o superior.
+Requiere Python 3.12 o superior (probado en 3.12 y 3.14). Las dependencias tienen versión exacta: son las que generaron las cifras de `reports/`. En cada push a `main` y en cada pull request, GitHub Actions entrena el modelo, corre las pruebas en 3.12 y 3.14, y construye y arranca la imagen de Docker.
 
 ```bash
 git clone https://github.com/Johan-I4/churn-prediction.git
@@ -221,7 +220,7 @@ Respuesta esperada:
 {"churn_probability": 0.57909, "churn_prediction": true, "threshold": 0.34}
 ```
 
-**3. Con Docker** (el modelo se entrena durante el `build` para que coincida con la versión de scikit-learn del contenedor):
+**3. Con Docker** (el modelo se entrena durante el `build` para que coincida con la versión de scikit-learn del contenedor; la API corre sin permisos de administrador y con `HEALTHCHECK`):
 
 ```bash
 docker build -t telco-churn-api .
@@ -231,11 +230,24 @@ docker run -d -p 8000:8000 --name churn-service telco-churn-api
 **4. Pruebas, SQL y modelo desde cero:**
 
 ```bash
-pytest -v                      # usa datos sintéticos; no necesita el CSV real
+pytest -v                      # si ya entrenaste, también comprueba las cifras de este README
 python -m src.build_db         # crea data/churn.db
 python -m src.run_queries      # ejecuta las 12 consultas
 python -m src.logreg_scratch   # compara la versión NumPy contra scikit-learn
 python -m src.tune             # ajusta los árboles; tarda bastante y no hace falta para la API
+```
+
+### Configuración opcional (`.env`)
+
+Sin configurar nada, `/explain` usa la plantilla. Para el backend de Anthropic, copia `.env.example` a `.env` y complétalo. El archivo **no se carga solo**, hay que pasarlo al arrancar:
+
+```bash
+pip install -r requirements-llm.txt
+uvicorn src.api:app --env-file .env
+
+# Con Docker, el SDK se incluye al construir la imagen
+docker build --build-arg WITH_LLM=1 -t telco-churn-api .
+docker run -d -p 8000:8000 --env-file .env telco-churn-api
 ```
 
 <details>
@@ -267,7 +279,8 @@ python -m src.tune             # ajusta los árboles; tarda bastante y no hace f
 ├── powerbi/                 # Dashboard (.pbix), medidas DAX, Power Query y guía
 ├── tests/                   # Pruebas unitarias, de API, SQL y exportación (pytest)
 ├── reports/                 # Métricas (JSON/CSV), curva PR y resumen
-├── Dockerfile               # Imagen de producción (python:3.11-slim)
+├── .github/workflows/       # Integración continua (pruebas y Docker)
+├── Dockerfile               # Imagen de producción (python:3.14-slim)
 ├── requirements.txt         # Dependencias de producción
 ├── requirements-dev.txt     # Desarrollo, pruebas y notebooks
 └── requirements-llm.txt     # Backend LLM opcional
@@ -286,7 +299,7 @@ python -m src.tune             # ajusta los árboles; tarda bastante y no hace f
 ## Próximos pasos
 
 - Explicabilidad global y local con SHAP y análisis de errores por segmento.
-- Registro de experimentos con MLflow e integración continua con GitHub Actions.
+- Registro de experimentos con MLflow.
 
 ## Autor
 
