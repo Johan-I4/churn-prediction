@@ -165,7 +165,10 @@ Dashboard de una página: tarjetas de clientes, churn e ingreso en bajas; churn 
 | `POST /predict` | Probabilidad de churn, decisión y umbral usado |
 | `POST /explain` | Lo mismo, más los factores que suben y bajan el riesgo y un texto en lenguaje de negocio |
 
-Una entrada con categorías o tipos inválidos (por ejemplo `"Contract": "Three year"`) devuelve HTTP `422`, porque los contratos de entrada y salida están definidos con Pydantic v2 ([`src/schemas.py`](src/schemas.py)).
+Los contratos de entrada y salida están definidos con Pydantic v2 ([`src/schemas.py`](src/schemas.py)). Devuelven HTTP `422`:
+
+- **Campos inválidos:** una categoría o un tipo que no existe, como `"Contract": "Three year"`.
+- **Clientes imposibles:** campos válidos que se contradicen, como `"InternetService": "No"` con `"OnlineSecurity": "Yes"`. Una prueba confirma que las reglas aceptan a los 7,043 clientes reales.
 
 **Cómo funciona `/explain`:**
 

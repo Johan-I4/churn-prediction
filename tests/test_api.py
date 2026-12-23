@@ -49,3 +49,11 @@ def test_api_matches_pipeline_probabilities(client, model_path):
     expected = float(pipeline.predict_proba(pd.DataFrame([VALID]))[0, 1])
     got = client.post("/predict", json=VALID).json()["churn_probability"]
     assert got == pytest.approx(expected, abs=1e-6)
+
+
+@pytest.mark.parametrize("endpoint", ["/predict", "/explain"])
+def test_impossible_customer_returns_422_with_the_reason(client, endpoint):
+    impossible = {**VALID, "InternetService": "No"}  # conserva streaming "Yes"
+    r = client.post(endpoint, json=impossible)
+    assert r.status_code == 422
+    assert "InternetService" in r.json()["detail"][0]["msg"]

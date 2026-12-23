@@ -3,10 +3,18 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 YesNo = Literal["Yes", "No"]
 YesNoNoInternet = Literal["Yes", "No", "No internet service"]
+INTERNET_ADDONS = (
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+)
 
 
 class CustomerFeatures(BaseModel):
@@ -63,6 +71,27 @@ class CustomerFeatures(BaseModel):
     ]
     MonthlyCharges: float = Field(ge=0)
     TotalCharges: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def check_services_are_consistent(self) -> CustomerFeatures:
+        """Rechaza combinaciones que no pueden existir (ninguna aparece en los 7,043 clientes).
+
+        `Literal` valida cada campo por separado; estas reglas dependen de varios a la vez.
+        """
+        errors = []
+        no_internet = self.InternetService == "No"
+        wrong = [name for name in INTERNET_ADDONS if (getattr(self, name) == "No internet service") != no_internet]
+        if wrong:
+            errors.append(f"{', '.join(wrong)} no concuerda con InternetService='{self.InternetService}'")
+        if (self.MultipleLines == "No phone service") != (self.PhoneService == "No"):
+            errors.append(
+                f"MultipleLines='{self.MultipleLines}' no concuerda con PhoneService='{self.PhoneService}'"
+            )
+        if no_internet and self.PhoneService == "No":
+            errors.append("el cliente no tiene ni teléfono ni internet")
+        if errors:
+            raise ValueError("Cliente imposible: " + "; ".join(errors))
+        return self
 
 
 class PredictionResponse(BaseModel):
