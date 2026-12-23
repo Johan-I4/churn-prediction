@@ -29,4 +29,26 @@ Supuestos: un cliente perdido vale 500, una oferta de retención cuesta 50 y ret
 | Recall (umbral 0.34) | 0.7273 |
 | F1 (umbral 0.34) | 0.6340 |
 | Matriz de confusión (TN/FP/FN/TP) | 823 / 212 / 102 / 272 |
-| Beneficio neto: modelo vs. contactar a todos | 16600 vs. -14350 |
+
+### Beneficio neto en test (simulación)
+
+No es dinero ganado: depende de los supuestos de arriba y el dataset no declara moneda.
+
+| Estrategia | Contactados | Precision | Recall | Beneficio simulado |
+|---|---|---|---|---|
+| Modelo (umbral 0.34) | 484 | 56.2% | 72.7% | 16,600 |
+| Regla: mes a mes con fibra óptica | 421 | 52.7% | 59.4% | 12,250 |
+| Contactar a todos | 1409 | 26.5% | 100.0% | -14,350 |
+| No contactar a nadie | 0 | – | – | 0 |
+
+### Sensibilidad a la tasa de éxito de la oferta (test)
+
+La campaña pierde si la oferta retiene a menos del 17.8% de quienes se iban a ir (umbral 0.34). Esa tasa no se midió: es un supuesto.
+
+| Tasa de éxito | Beneficio con umbral 0.34 | Umbral recalculado C/(s·V) | Beneficio con umbral recalculado |
+|---|---|---|---|
+| 0.10 | -10,600 | 1.00 | 0 |
+| 0.15 | -3,800 | 0.67 | 1,225 |
+| 0.20 | 3,000 | 0.50 | 4,900 |
+| 0.30 | 16,600 | 0.33 | 16,700 |
+| 0.40 | 30,200 | 0.25 | 29,950 |

@@ -16,12 +16,12 @@ Modelo que estima qué clientes de una telefónica van a cancelar y decide a qui
 | :--- | :--- |
 | **ROC-AUC en test** | `0.847` (regresión logística, 1,409 clientes nunca vistos en el entrenamiento) |
 | **Abandonos detectados** | `72.7 %` de recall con umbral `0.34`, elegido por costos y no por defecto |
-| **Impacto económico en test** | **+USD 16,600** frente a −USD 14,350 si se contacta a todos |
+| **Beneficio simulado en test** | **16,600** con el modelo, 12,250 con una regla simple y −14,350 si se contacta a todos. Supone cliente perdido = 500, oferta = 50 y que la oferta retiene al 30 %; por debajo de 17.8 % la campaña pierde |
 | **Hallazgo de negocio** | Contrato mes a mes con fibra óptica: **54.6 %** de churn, 2.06 veces el promedio |
 
 **Stack:** Python · pandas · scikit-learn · SQLite · FastAPI · Pydantic · RAG (TF-IDF) · Power BI · Docker · pytest
 
-> **English summary.** End-to-end churn prediction on the Telco Customer Churn dataset (7,043 customers). Leakage-free scikit-learn pipeline, stratified 5-fold CV across four models, and a cost-based decision threshold (0.34) that yields +USD 16,600 net benefit on the held-out test set (ROC-AUC 0.847). Served through a FastAPI REST API in Docker, with an `/explain` endpoint (exact logistic-regression contributions + TF-IDF retrieval), 12 analytical SQL queries and a Power BI dashboard. Tested with pytest.
+> **English summary.** End-to-end churn prediction on the Telco Customer Churn dataset (7,043 customers). Leakage-free scikit-learn pipeline, stratified 5-fold CV across four models, and a cost-based decision threshold (0.34). On the held-out test set: ROC-AUC 0.847 and a simulated net benefit of 16,600, against 12,250 for a simple business rule (assumed: 500 per lost customer, 50 per offer, 30 % offer success; no currency in the dataset). Served through a FastAPI REST API in Docker, with an `/explain` endpoint (exact logistic-regression contributions + TF-IDF retrieval), 12 analytical SQL queries and a Power BI dashboard. Tested with pytest.
 
 ## Qué revisar según el puesto
 
@@ -64,7 +64,7 @@ Retener a un cliente cuesta menos que conseguir uno nuevo. Dado el perfil de un 
 2. **Pipeline de scikit-learn sin *data leakage*:** recibe el DataFrame crudo y encadena ingeniería de variables → `ColumnTransformer` (`OneHotEncoder` + `StandardScaler`) → estimador, ajustado solo con el conjunto de entrenamiento.
 3. **Variables derivadas ([`src/features.py`](src/features.py)):** número de servicios adicionales, cargo mensual relativo a la antigüedad e indicador de cliente nuevo ($\text{tenure} \le 6$ meses).
 4. **Validación cruzada estratificada (5 folds):** compara sobre las mismas particiones un baseline mayoritario, regresión logística, Random Forest y `HistGradientBoostingClassifier`, con ROC-AUC como métrica principal.
-5. **Umbral por costos ([`src/evaluate.py`](src/evaluate.py)):** elige el corte que maximiza el beneficio neto con predicciones *out-of-fold* del entrenamiento, así el test no influye en la decisión. Supuestos por defecto (configurables con `python -m src.train --help`): cliente perdido = USD 500, oferta de retención = USD 50, probabilidad de que la oferta funcione = 0.30.
+5. **Umbral por costos ([`src/evaluate.py`](src/evaluate.py)):** elige el corte que maximiza el beneficio neto con predicciones *out-of-fold* del entrenamiento, así el test no influye en la decisión. Supuestos por defecto (configurables con `python -m src.train --help`): cliente perdido $V = 500$, oferta de retención $C = 50$, probabilidad de que la oferta funcione $s = 0.30$. Son supuestos, no mediciones, y el dataset no declara moneda.
 6. **Regresión logística desde cero ([`src/logreg_scratch.py`](src/logreg_scratch.py)):** versión vectorizada en NumPy con descenso de gradiente, validada contra scikit-learn.
 
 ## Resultados
@@ -93,12 +93,34 @@ Con 73.46 % de clientes que se quedan, `accuracy` por sí sola engaña: un model
 | **F1-Score** | `0.6340` |
 | **Accuracy (baseline `73.46 %`)** | `77.71 %` |
 
-**Matriz de confusión e impacto económico en test ($n = 1{,}409$):**
-
-- **Desglose:** TP = 272, FP = 212, FN = 102, TN = 823.
-- **Beneficio neto del modelo:** **+USD 16,600**, frente a **−USD 14,350** al contactar a todos y **USD 0** al no contactar a nadie.
+**Matriz de confusión en test ($n = 1{,}409$):** TP = 272, FP = 212, FN = 102, TN = 823.
 
 ![Curva precision-recall](reports/precision_recall.png)
+
+### Beneficio neto simulado
+
+$B = TP \cdot s \cdot V - \text{contactados} \cdot C$. Es una simulación: sirve para comparar estrategias entre sí, no para anunciar una ganancia.
+
+| Estrategia en test | Contactados | Precision | Recall | Beneficio simulado |
+| :--- | :---: | :---: | :---: | :---: |
+| **Modelo (umbral `0.34`)** | 484 | 56.2 % | 72.7 % | **16,600** |
+| Regla sin modelo: mes a mes con fibra óptica | 421 | 52.7 % | 59.4 % | 12,250 |
+| Contactar a todos | 1,409 | 26.5 % | 100 % | −14,350 |
+| No contactar a nadie | 0 | – | – | 0 |
+
+La regla es un `WHERE` de SQL. El modelo la supera en este conjunto de test, pero es una sola partición: la diferencia exacta cambiaría con otra.
+
+**¿Y si la oferta retiene menos de lo supuesto?** El resultado depende sobre todo de $s$, que solo se conocería con un experimento A/B:
+
+| Tasa de éxito $s$ | Beneficio con umbral `0.34` | Umbral recalculado $C/(sV)$ | Beneficio con ese umbral |
+| :---: | :---: | :---: | :---: |
+| 0.10 | −10,600 | 1.00 (no contactar) | 0 |
+| 0.15 | −3,800 | 0.67 | 1,225 |
+| 0.20 | 3,000 | 0.50 | 4,900 |
+| **0.30** (supuesto) | **16,600** | 0.33 | 16,700 |
+| 0.40 | 30,200 | 0.25 | 29,950 |
+
+Con el umbral `0.34`, el punto de equilibrio es $s = 17.8\,\%$. Si $s$ cambia, hay que recalcular el umbral.
 
 ## Hallazgos de negocio (SQL)
 

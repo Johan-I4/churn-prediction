@@ -1,8 +1,11 @@
 """Métricas y elección del umbral con un supuesto de costos."""
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -33,6 +36,67 @@ def pick_threshold(y_true, proba, **cost_kwargs) -> tuple[float, pd.DataFrame]:
     table = pd.DataFrame(rows, columns=["threshold", "net_benefit"])
     best = table.loc[table["net_benefit"].idxmax(), "threshold"]
     return float(best), table
+
+
+def cost_threshold(value_lost: float = 500.0, offer_cost: float = 50.0, success_rate: float = 0.3) -> float:
+    """Umbral teórico C / (s·V): contactar conviene solo si p·s·V - C > 0.
+
+    Se limita a 1.0: si la oferta cuesta más de lo que puede salvar, no se contacta a nadie.
+    """
+    expected_value = success_rate * value_lost
+    return min(offer_cost / expected_value, 1.0) if expected_value > 0 else 1.0
+
+
+def break_even_success_rate(
+    y_true: ArrayLike,
+    proba: ArrayLike,
+    threshold: float,
+    value_lost: float = 500.0,
+    offer_cost: float = 50.0,
+) -> float:
+    """Tasa de éxito `s` con la que la campaña ni gana ni pierde: contactados·C / (TP·V)."""
+    contacted = np.asarray(proba) >= threshold
+    true_pos = int((contacted & (np.asarray(y_true) == 1)).sum())
+    if true_pos == 0:
+        return float("inf")
+    return float(contacted.sum() * offer_cost / (true_pos * value_lost))
+
+
+def sensitivity(
+    y_true: ArrayLike,
+    proba: ArrayLike,
+    threshold: float,
+    success_rates: Sequence[float] = (0.10, 0.15, 0.20, 0.30, 0.40),
+    value_lost: float = 500.0,
+    offer_cost: float = 50.0,
+) -> pd.DataFrame:
+    """Beneficio neto simulado si la oferta retiene más o menos de lo supuesto.
+
+    Compara dejar fijo el umbral ya elegido contra recalcularlo con `cost_threshold`.
+    """
+    rows = []
+    for rate in success_rates:
+        recomputed = cost_threshold(value_lost, offer_cost, rate)
+        rows.append(
+            {
+                "success_rate": rate,
+                "net_benefit_fixed": net_benefit(y_true, proba, threshold, value_lost, offer_cost, rate),
+                "threshold_recomputed": recomputed,
+                "net_benefit_recomputed": net_benefit(
+                    y_true, proba, recomputed, value_lost, offer_cost, rate
+                ),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def rule_baseline(customers: pd.DataFrame) -> np.ndarray:
+    """Regla de negocio sin modelo: 1.0 a los clientes mes a mes con fibra óptica, 0.0 al resto.
+
+    Equivale a un `WHERE` en SQL. Se devuelve como "probabilidad" para usar `net_benefit`.
+    """
+    flagged = (customers["Contract"] == "Month-to-month") & (customers["InternetService"] == "Fiber optic")
+    return flagged.to_numpy(dtype=float)
 
 
 def classification_summary(y_true, proba, threshold) -> dict:
