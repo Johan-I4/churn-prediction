@@ -206,7 +206,9 @@ def build_clients_table(
     return out[CLIENT_COLUMNS]
 
 
-def verify_split_against_metrics(clients: pd.DataFrame, metrics: dict, threshold: float, tol: float = 1e-3):
+def verify_split_against_metrics(
+    clients: pd.DataFrame, metrics: dict, threshold: float, tol: float = 1e-3
+) -> dict:
     """Recalcula AUC, precision y recall SOLO con split = test y los compara con metrics.json.
 
     Si no coinciden, la partición reproducida no es la del entrenamiento (otra semilla,
@@ -283,7 +285,7 @@ def export(
     return paths
 
 
-def parse_args(argv=None):
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Exporta los CSV para el dashboard de Power BI")
     p.add_argument("--data", default=str(DEFAULT_DATA_PATH))
     p.add_argument("--model", default=str(DEFAULT_MODEL_PATH))
@@ -295,7 +297,7 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
-def main(argv=None) -> dict[str, Path]:
+def main(argv: list[str] | None = None) -> dict[str, Path]:
     args = parse_args(argv)
     print("Puntuando clientes y calculando el factor principal...")
     paths = export(args.data, args.model, args.metrics, args.out_dir, args.test_size, args.seed)

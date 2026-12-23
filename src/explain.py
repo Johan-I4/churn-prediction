@@ -112,7 +112,7 @@ class ExplanationCase:
     context: list[str] = field(default_factory=list)  # fragmentos recuperados (RAG)
 
 
-def format_value(value) -> str:
+def format_value(value: object) -> str:
     if isinstance(value, float):
         return f"{value:.2f}".rstrip("0").rstrip(".")
     return str(value)

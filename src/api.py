@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -37,7 +38,7 @@ DEFAULT_MODEL_PATH = "models/churn_pipeline.joblib"
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     path = Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH))
     if not path.exists():
         raise RuntimeError(
@@ -74,13 +75,13 @@ def _score(bundle: dict, customer: CustomerFeatures) -> tuple[pd.DataFrame, floa
 
 
 @app.get("/health")
-def health(request: Request):
+def health(request: Request) -> dict[str, str]:
     bundle = request.app.state.bundle
     return {"status": "ok", "model": bundle["model_name"]}
 
 
 @app.post("/predict", response_model=PredictionResponse)
-def predict(customer: CustomerFeatures, request: Request):
+def predict(customer: CustomerFeatures, request: Request) -> PredictionResponse:
     _, probability, threshold = _score(request.app.state.bundle, customer)
     return PredictionResponse(
         churn_probability=round(probability, 6),
@@ -90,7 +91,7 @@ def predict(customer: CustomerFeatures, request: Request):
 
 
 @app.post("/explain", response_model=ExplainResponse)
-def explain(customer: CustomerFeatures, request: Request):
+def explain(customer: CustomerFeatures, request: Request) -> ExplainResponse:
     """Predicción + factores exactos del modelo + contexto (RAG) + texto en lenguaje de negocio.
 
     La probabilidad y los factores los calcula siempre el modelo; el texto solo los redacta.

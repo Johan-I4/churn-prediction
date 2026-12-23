@@ -17,7 +17,7 @@ Modelo elegido por AUC en validación cruzada: **Regresión logística**.
 
 Supuestos: un cliente perdido vale 500, una oferta de retención cuesta 50 y retiene al cliente con probabilidad 0.3. El umbral que maximiza el beneficio neto (sobre predicciones out-of-fold) es **0.34**.
 
-![Curva precision-recall](reports/precision_recall.png)
+![Curva precision-recall](precision_recall.png)
 
 ### Calibración (predicciones out-of-fold en train)
 

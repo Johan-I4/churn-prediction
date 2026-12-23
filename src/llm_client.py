@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Protocol
+from typing import Any, Protocol
 
 from .explain import ExplanationCase, Factor
 from .prompts import render_system_prompt
@@ -89,7 +89,7 @@ class AnthropicBackend:
     name = "anthropic"
     max_context = 3
 
-    def __init__(self, model: str | None = None, client=None, max_tokens: int = 400):
+    def __init__(self, model: str | None = None, client: Any | None = None, max_tokens: int = 400) -> None:
         self.model = model or os.getenv("LLM_MODEL")
         if not self.model:
             raise LLMConfigError("Define LLM_MODEL con el identificador del modelo a usar.")

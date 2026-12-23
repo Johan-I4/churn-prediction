@@ -2,11 +2,24 @@
 
 Una página sobre el proyecto de churn: cuánto se pierde, dónde se concentra y a quién conviene contactar primero. Los datos salen de un script del repo (`src/export_dashboard_data.py`), probado con `pytest`; el dashboard solo los muestra.
 
+## Pendiente de retocar en Power BI Desktop
+
+La captura todavía muestra nombres de columna como subtítulo (`por tenure_range`) y la etiqueta «Global» muy cerca de los datos. Estos cambios se hacen a mano, en Formato del objeto visual:
+
+| Visual | Título | Subtítulo |
+|---|---|---|
+| Columnas por `Contract` | Churn por tipo de contrato | Desactivado |
+| Columnas por `tenure_range` | Churn por antigüedad | Desactivado |
+| Barras por `PaymentMethod` | Churn por método de pago | Desactivado |
+| Columnas por `risk_level` | Clientes por nivel de riesgo | Desactivado |
+
+En las tres gráficas de churn, Panel de análisis > Línea de valor constante: desactiva la etiqueta «Global». Para que se siga entendiendo, añade al subtítulo de la página «línea gris: churn global (26.54 %)». Después guarda el `.pbix` y reemplaza `captura_dashboard.png`.
+
 ## Estado de validación (2026-11-24)
 
 | Parte | Estado |
 |---|---|
-| Script de exportación y sus 23 pruebas (`tests/test_export_dashboard_data.py`) | Comprobado (2026-11-24): 23/23 pasan |
+| Script de exportación (`tests/test_export_dashboard_data.py`) | Se comprueba en cada pull request con GitHub Actions |
 | Cifras de los CSV contra el README (7,043 clientes, 26.54 %, segmentos) | Comprobado (2026-11-24) con pandas, pytest y Power BI |
 | Medidas DAX (`medidas.dax`) y Power Query (`consultas.m`) | Comprobado (2026-11-24) en Power BI Desktop (`churn_dashboard.pbix`) |
 | Cómo se ve el dashboard, colores, legibilidad y archivo `.pbix` (451 KB) | Comprobado (2026-11-24): publicado en `captura_dashboard.png` y `churn_dashboard.pbix` |
@@ -120,7 +133,7 @@ Archivo > Opciones > Carga de datos: desactiva "Fecha y hora automáticas" (no h
 | Tarjetas y bordes | blanco `#FFFFFF`, borde `#D9DEE5` |
 | Riesgo Bajo / Medio / Alto / Muy alto | `#8FB996` / `#F2C14E` / `#E8833A` / `#B23A3A` |
 
-Detalles: etiquetas de datos activadas, formato del eje en `0%`, sin cuadrículas pesadas. En las 3 gráficas de churn, Panel de análisis > Línea de valor constante = `0.2654` (churn global; línea gris discontinua con etiqueta «Global»). Para que los segmentadores no afecten las tarjetas de desempeño no hace falta configurar nada: `resumen_modelo` no tiene relaciones.
+Detalles: etiquetas de datos activadas, formato del eje en `0%`, sin cuadrículas pesadas. En las 3 gráficas de churn, Panel de análisis > Línea de valor constante = `0.2654` (churn global; línea gris discontinua sin etiqueta: se explica en el subtítulo de la página). Para que los segmentadores no afecten las tarjetas de desempeño no hace falta configurar nada: `resumen_modelo` no tiene relaciones.
 
 ### 7. Guardar y capturar
 

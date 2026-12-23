@@ -1,4 +1,5 @@
-"""Evita subir credenciales por accidente."""
+"""Higiene del repositorio: credenciales, versiones, enlaces y type hints."""
+import ast
 import re
 from pathlib import Path
 
@@ -42,3 +43,28 @@ def test_docker_uses_a_python_version_tested_in_ci():
     docker = re.search(r"^FROM python:(\d+\.\d+)", (ROOT / "Dockerfile").read_text(encoding="utf-8"), re.M)
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert docker and f'"{docker.group(1)}"' in workflow
+
+
+def _functions(path: Path) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def test_every_function_in_src_has_type_hints():
+    missing = [
+        f"{path.name}:{f.lineno} {f.name}"
+        for path in (ROOT / "src").rglob("*.py")
+        for f in _functions(path)
+        if f.returns is None
+        or any(a.annotation is None for a in f.args.args + f.args.kwonlyargs if a.arg != "self" and a.arg != "cls")
+    ]
+    assert not missing, missing
+
+
+@pytest.mark.parametrize("name", ["README.md", "reports/results.md", "reports/tuning.md", "powerbi/README.md", "sql/README.md"])
+def test_relative_links_and_images_exist(name):
+    """GitHub resuelve los enlaces desde la carpeta del archivo, no desde la raíz."""
+    path = ROOT / name
+    targets = re.findall(r"\]\(([^)#\s]+)", path.read_text(encoding="utf-8"))
+    broken = [t for t in targets if "://" not in t and not (path.parent / t).exists()]
+    assert not broken, broken

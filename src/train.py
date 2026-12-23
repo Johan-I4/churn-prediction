@@ -25,6 +25,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import sklearn  # noqa: E402
+from numpy.typing import ArrayLike  # noqa: E402
 from sklearn.base import clone  # noqa: E402
 from sklearn.calibration import calibration_curve  # noqa: E402
 from sklearn.metrics import (  # noqa: E402
@@ -40,6 +41,7 @@ from sklearn.model_selection import (  # noqa: E402
     cross_validate,
     train_test_split,
 )
+from sklearn.pipeline import Pipeline  # noqa: E402
 
 from .data import DEFAULT_DATA_PATH, load_xy  # noqa: E402
 from .evaluate import (  # noqa: E402
@@ -63,7 +65,8 @@ SCORING = {
 }
 
 
-def parse_args(argv=None):
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Opciones de línea de comandos: datos, semilla, folds y supuestos de costos."""
     p = argparse.ArgumentParser(description="Entrena el modelo de churn")
     p.add_argument("--data", default=str(DEFAULT_DATA_PATH))
     p.add_argument("--models-dir", default="models")
@@ -79,6 +82,7 @@ def parse_args(argv=None):
 
 
 def df_to_markdown(df: pd.DataFrame, index_name: str = "Modelo") -> str:
+    """Tabla Markdown con el índice como primera columna."""
     cols = [index_name] + list(df.columns)
     lines = ["| " + " | ".join(cols) + " |", "|" + "|".join(["---"] * len(cols)) + "|"]
     for name, row in df.iterrows():
@@ -86,7 +90,10 @@ def df_to_markdown(df: pd.DataFrame, index_name: str = "Modelo") -> str:
     return "\n".join(lines)
 
 
-def run_cv(models: dict, X, y, cv) -> pd.DataFrame:
+def run_cv(
+    models: dict[str, Pipeline], X: pd.DataFrame, y: pd.Series, cv: StratifiedKFold
+) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Evalúa los modelos en los mismos folds. Devuelve (tabla ordenada por AUC, AUC medio)."""
     rows, means = {}, {}
     for name, pipe in models.items():
         res = cross_validate(pipe, X, y, cv=cv, scoring=SCORING, n_jobs=None)
@@ -100,7 +107,8 @@ def run_cv(models: dict, X, y, cv) -> pd.DataFrame:
     return table.loc[order], means
 
 
-def plot_pr(y, proba, threshold, path: Path):
+def plot_pr(y: ArrayLike, proba: ArrayLike, threshold: float, path: Path) -> None:
+    """Curva precision-recall con el punto del umbral elegido."""
     precision, recall, _ = precision_recall_curve(y, proba)
     summary = classification_summary(y, proba, threshold)
     fig, ax = plt.subplots(figsize=(6, 4.5))
@@ -123,7 +131,7 @@ def plot_pr(y, proba, threshold, path: Path):
     plt.close(fig)
 
 
-def plot_calibration(y, proba, threshold: float, path: Path) -> None:
+def plot_calibration(y: ArrayLike, proba: ArrayLike, threshold: float, path: Path) -> None:
     """Predicho contra observado en 10 grupos del mismo tamaño (deciles de probabilidad)."""
     observed, predicted = calibration_curve(y, proba, n_bins=10, strategy="quantile")
     fig, ax = plt.subplots(figsize=(6, 4.5))
@@ -140,7 +148,9 @@ def plot_calibration(y, proba, threshold: float, path: Path) -> None:
     plt.close(fig)
 
 
-def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
+def strategy_row(
+    name: str, y: ArrayLike, proba: ArrayLike, threshold: float, cost: dict[str, float]
+) -> str:
     """Fila Markdown con el resultado de contactar a quienes tienen proba >= umbral."""
     summary = classification_summary(y, proba, threshold)
     contacted = int((np.asarray(proba) >= threshold).sum())
@@ -148,7 +158,8 @@ def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
     return f"| {name} | {contacted} | {summary['precision']:.1%} | {summary['recall']:.1%} | {gain:,.0f} |"
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> dict:
+    """Entrena, elige el umbral, evalúa una vez en test y guarda modelo y reportes."""
     args = parse_args(argv)
     models_dir, reports_dir = Path(args.models_dir), Path(args.reports_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
@@ -231,7 +242,7 @@ def main(argv=None):
         f"{args.offer_cost:g} y retiene al cliente con probabilidad {args.success_rate:g}. "
         f"El umbral que maximiza el beneficio neto (sobre predicciones out-of-fold) es **{threshold:.2f}**.",
         "",
-        "![Curva precision-recall](reports/precision_recall.png)",
+        "![Curva precision-recall](precision_recall.png)",
         "",
         "### Calibración (predicciones out-of-fold en train)",
         "",

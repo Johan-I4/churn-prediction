@@ -17,12 +17,14 @@ from __future__ import annotations
 import argparse
 
 import numpy as np
+from numpy.typing import ArrayLike
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import train_test_split
 
 
-def sigmoid(z):
+def sigmoid(z: np.ndarray) -> np.ndarray:
+    """σ(z) = 1 / (1 + e⁻ᶻ). Recorta z para que la exponencial no se desborde."""
     return 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
 
 
@@ -32,13 +34,19 @@ def equivalent_l2(C: float, n_samples: int) -> float:
 
 
 class LogisticRegressionScratch:
-    def __init__(self, lr: float = 0.1, n_iter: int = 2000, l2: float = 0.0):
+    """Clasificador binario entrenado con descenso de gradiente sobre todos los datos.
+
+    Cada iteración cuesta O(n·d) en tiempo y O(n + d) de memoria extra.
+    """
+
+    def __init__(self, lr: float = 0.1, n_iter: int = 2000, l2: float = 0.0) -> None:
         self.lr, self.n_iter, self.l2 = lr, n_iter, l2
-        self.w_ = None
-        self.b_ = 0.0
+        self.w_: np.ndarray | None = None
+        self.b_: float = 0.0
         self.loss_history_: list[float] = []
 
-    def fit(self, X, y):
+    def fit(self, X: ArrayLike, y: ArrayLike) -> LogisticRegressionScratch:
+        """Ajusta w y b, y guarda la función objetivo de cada iteración en loss_history_."""
         X, y = np.asarray(X, dtype=float), np.asarray(y, dtype=float)
         n, d = X.shape
         self.w_, self.b_, self.loss_history_ = np.zeros(d), 0.0, []
@@ -53,11 +61,14 @@ class LogisticRegressionScratch:
             self.b_ -= self.lr * error.mean()
         return self
 
-    def predict_proba(self, X):
+    def predict_proba(self, X: ArrayLike) -> np.ndarray:
+        """Probabilidad de la clase 1, con forma (n,)."""
+        if self.w_ is None:
+            raise RuntimeError("Primero hay que entrenar el modelo con fit().")
         return sigmoid(np.asarray(X, dtype=float) @ self.w_ + self.b_)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     from .data import DEFAULT_DATA_PATH, load_xy
     from .modeling import build_preprocessor
 

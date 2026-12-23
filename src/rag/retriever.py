@@ -67,7 +67,7 @@ def split_markdown(text: str, source: str) -> list[Chunk]:
     chunks: list[Chunk] = []
     title, lines, conditions = None, [], ()
 
-    def flush():
+    def flush() -> None:
         body = "\n".join(lines).strip()
         if title and body:
             chunks.append(Chunk(source, title, f"{title}\n{body}", conditions))
@@ -100,7 +100,7 @@ def load_chunks(directory: str | Path | None = None) -> list[Chunk]:
 
 
 class Retriever:
-    def __init__(self, chunks: list[Chunk]):
+    def __init__(self, chunks: list[Chunk]) -> None:
         self.chunks = chunks
         self._vectorizer = TfidfVectorizer(
             lowercase=True,

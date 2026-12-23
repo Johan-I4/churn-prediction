@@ -95,7 +95,7 @@ def build_db(csv_path: str | Path = DEFAULT_DATA_PATH, db_path: str | Path = DEF
         conn.close()
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Crea la base SQLite del proyecto de churn")
     p.add_argument("--data", default=str(DEFAULT_DATA_PATH))
     p.add_argument("--db", default=str(DEFAULT_DB_PATH))

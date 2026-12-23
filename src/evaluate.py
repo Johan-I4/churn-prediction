@@ -17,7 +17,14 @@ from sklearn.metrics import (
 )
 
 
-def net_benefit(y_true, proba, threshold, value_lost=500.0, offer_cost=50.0, success_rate=0.3) -> float:
+def net_benefit(
+    y_true: ArrayLike,
+    proba: ArrayLike,
+    threshold: float,
+    value_lost: float = 500.0,
+    offer_cost: float = 50.0,
+    success_rate: float = 0.3,
+) -> float:
     """Beneficio neto total de contactar a quienes tienen proba >= umbral.
 
     - Cada cliente contactado cuesta `offer_cost`.
@@ -30,7 +37,7 @@ def net_benefit(y_true, proba, threshold, value_lost=500.0, offer_cost=50.0, suc
     return true_pos * success_rate * value_lost - int(contacted.sum()) * offer_cost
 
 
-def pick_threshold(y_true, proba, **cost_kwargs) -> tuple[float, pd.DataFrame]:
+def pick_threshold(y_true: ArrayLike, proba: ArrayLike, **cost_kwargs: float) -> tuple[float, pd.DataFrame]:
     """Busca el umbral que maximiza el beneficio neto. Devuelve (umbral, tabla)."""
     grid = np.round(np.arange(0.05, 0.951, 0.01), 2)
     rows = [(t, net_benefit(y_true, proba, t, **cost_kwargs)) for t in grid]
@@ -126,7 +133,7 @@ def rule_baseline(customers: pd.DataFrame) -> np.ndarray:
     return flagged.to_numpy(dtype=float)
 
 
-def classification_summary(y_true, proba, threshold) -> dict:
+def classification_summary(y_true: ArrayLike, proba: ArrayLike, threshold: float) -> dict:
     """Métricas en test a un umbral dado."""
     y_true = np.asarray(y_true)
     pred = (np.asarray(proba) >= threshold).astype(int)

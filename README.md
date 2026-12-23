@@ -296,11 +296,6 @@ docker run -d -p 8000:8000 --env-file .env telco-churn-api
 - Las contribuciones de `/explain` también son asociaciones; las variables más redundantes se muestran agrupadas, pero el signo de un factor no indica qué pasaría si se cambiara.
 - La búsqueda de hiperparámetros es acotada (20 combinaciones por modelo); una más amplia podría encontrar árboles algo mejores.
 
-## Próximos pasos
-
-- Explicabilidad global y local con SHAP y análisis de errores por segmento.
-- Registro de experimentos con MLflow.
-
 ## Autor
 
 **Johan Alberto Schiavón Girela** · Estudiante de Ingeniería en Inteligencia Artificial y Ciencia de Datos (UVM) · [LinkedIn](https://www.linkedin.com/in/johan-schiavon)
