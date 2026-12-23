@@ -67,7 +67,7 @@ python -m src.train --data data/WA_Fn-UseC_-Telco-Customer-Churn.csv   # solo si
 python -m src.export_dashboard_data
 ```
 
-Tarda alrededor de un minuto. Debe terminar con `Clientes: 7,043  |  churn global: 26.54 %` y `Comprobación OK`.
+Tarda unos segundos. Debe terminar con `Clientes: 7,043  |  churn global: 26.54 %` y `Comprobación OK`.
 Verifica la codificación (en Windows PowerShell 5.1 hace falta `-Encoding UTF8` o verás `AntigÃ¼edad`):
 
 ```powershell

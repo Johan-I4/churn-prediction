@@ -1,12 +1,14 @@
 import math
 
 import joblib
+import numpy as np
 import pandas as pd
 import pytest
 from sklearn.ensemble import RandomForestClassifier
 
 from src.explain import (
     UnsupportedModelError,
+    contribution_matrix,
     explain_customer,
     group_factors,
     retrieval_query,
@@ -130,3 +132,12 @@ def test_retrieval_query_uses_one_representative_variable_per_group(pipeline):
     query = retrieval_query(up + down)
     assert "InternetService Fiber optic" in query and "tenure 5" in query
     assert "MonthlyCharges" not in query and "TotalCharges" not in query
+
+
+def test_contribution_matrix_reproduces_every_probability(pipeline, xy):
+    """La misma identidad exacta, para todos los clientes a la vez."""
+    X, _ = xy
+    contributions = contribution_matrix(pipeline, X)
+    logit = pipeline.named_steps["model"].intercept_[0] + contributions.sum(axis=1)
+    assert contributions.shape == (len(X), 22)
+    assert (1 / (1 + np.exp(-logit))).to_numpy() == pytest.approx(pipeline.predict_proba(X)[:, 1], abs=1e-9)

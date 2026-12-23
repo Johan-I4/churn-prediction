@@ -21,8 +21,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
 
 from .features import SERVICE_COLUMNS, add_features
 
@@ -109,47 +112,52 @@ class ExplanationCase:
     context: list[str] = field(default_factory=list)  # fragmentos recuperados (RAG)
 
 
-def _format_value(value) -> str:
+def format_value(value) -> str:
     if isinstance(value, float):
         return f"{value:.2f}".rstrip("0").rstrip(".")
     return str(value)
 
 
-def explain_customer(pipeline, customer: pd.DataFrame) -> Explanation:
-    """Contribuciones exactas por variable para UN cliente (DataFrame de una fila, datos crudos)."""
+def _source_variables(columns: ColumnTransformer) -> list[str]:
+    """Variable original de cada columna que produce el preprocesamiento (one-hot repite nombre)."""
+    names: list[str] = []
+    for name, transformer, cols in columns.transformers_:
+        if name == "num":
+            names.extend(cols)
+        elif name == "cat":
+            for col, categories in zip(cols, transformer.categories_):
+                names.extend([col] * len(categories))
+    return names
+
+
+def contribution_matrix(pipeline: Pipeline, customers: pd.DataFrame) -> pd.DataFrame:
+    """Contribución exacta al log-odds: una fila por cliente, una columna por variable original.
+
+    Transforma a todos los clientes en una sola llamada: O(n·d) operaciones en NumPy, sin
+    repetir por fila el costo fijo de pandas y scikit-learn.
+    """
     model = pipeline.named_steps["model"]
     if not isinstance(model, LogisticRegression):
         raise UnsupportedModelError(
             f"La explicación exacta solo existe para regresión logística; el modelo es {type(model).__name__}."
         )
     preprocess = pipeline.named_steps["preprocess"]
-    columns = preprocess.named_steps["columns"]
-    transformed = preprocess.transform(customer)[0]
-    coef = model.coef_[0]
-    raw = add_features(customer).iloc[0]
+    per_column = preprocess.transform(customers) * model.coef_[0]  # (n, d) * (d,)
+    codes, variables = pd.factorize(np.array(_source_variables(preprocess.named_steps["columns"]), dtype=object))
+    membership = np.eye(len(variables))[codes]  # (d, v): qué columna pertenece a qué variable
+    return pd.DataFrame(per_column @ membership, index=customers.index, columns=variables)
 
-    factors: list[Factor] = []
-    position = 0
-    for name, transformer, cols in columns.transformers_:
-        if name == "num":
-            for col in cols:
-                factors.append(
-                    Factor(col, FEATURE_LABELS.get(col, col), _format_value(raw[col]),
-                           float(coef[position] * transformed[position]))
-                )
-                position += 1
-        elif name == "cat":
-            for col, categories in zip(cols, transformer.categories_):
-                for category in categories:
-                    active = transformed[position]
-                    if active:  # solo la categoría activa del cliente aporta
-                        factors.append(
-                            Factor(col, FEATURE_LABELS.get(col, col), str(category),
-                                   float(coef[position] * active))
-                        )
-                    position += 1
+
+def explain_customer(pipeline: Pipeline, customer: pd.DataFrame) -> Explanation:
+    """Contribuciones exactas por variable para UN cliente (DataFrame de una fila, datos crudos)."""
+    contributions = contribution_matrix(pipeline, customer).iloc[0]
+    raw = add_features(customer).iloc[0]
+    factors = [
+        Factor(name, FEATURE_LABELS.get(name, name), format_value(raw[name]), float(value))
+        for name, value in contributions.items()
+    ]
     factors.sort(key=lambda f: abs(f.contribution), reverse=True)
-    return Explanation(intercept=float(model.intercept_[0]), factors=factors)
+    return Explanation(intercept=float(pipeline.named_steps["model"].intercept_[0]), factors=factors)
 
 
 def group_value(group: str, values: dict[str, str]) -> str:
