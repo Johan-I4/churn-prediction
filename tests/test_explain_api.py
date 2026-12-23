@@ -106,5 +106,7 @@ def test_cited_fact_belongs_to_the_customer_segment(client):
     """Un cliente DSL con contrato de dos años no debe leer el dato de «mes a mes con fibra»."""
     customer = {**VALID, "InternetService": "DSL", "Contract": "Two year", "tenure": 60, "PaymentMethod": "Mailed check"}
     chunks = {f"{c.source}#{c.title}": c for c in load_chunks()}
-    for source in client.post("/explain", json=customer).json()["context_sources"]:
+    sources = client.post("/explain", json=customer).json()["context_sources"]
+    assert sources  # sin fuentes, el bucle de abajo no comprobaría nada
+    for source in sources:
         assert chunks[source].applies_to(customer)

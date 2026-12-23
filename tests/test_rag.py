@@ -98,6 +98,18 @@ def test_malformed_condition_fails_when_loading():
         split_markdown("## A\n<!-- aplica: Contract -->\ntexto", "x.md")
 
 
+def test_several_condition_lines_add_up():
+    chunk = split_markdown("## A\n<!-- aplica: Contract=One year -->\n<!-- aplica: tenure<=12 -->\ntexto", "x.md")[0]
+    assert chunk.conditions == ("Contract=One year", "tenure<=12")
+
+
+def test_spaces_around_the_options_are_ignored():
+    chunk = split_markdown("## A\n<!-- aplica: Contract = One year | Two year -->\ntexto", "x.md")[0]
+    assert chunk.applies_to({"Contract": "One year"})
+    assert chunk.applies_to({"Contract": "Two year"})
+    assert not chunk.applies_to({"Contract": "Month-to-month"})
+
+
 def test_every_segment_fact_in_the_knowledge_base_declares_who_it_applies_to():
     facts = [c for c in load_chunks() if c.source == "factores_de_riesgo.md"]
     assert facts and all(c.conditions for c in facts)
