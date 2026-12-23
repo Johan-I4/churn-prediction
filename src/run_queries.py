@@ -36,7 +36,7 @@ def run_query(conn: sqlite3.Connection, path: Path) -> pd.DataFrame:
     return pd.read_sql_query(path.read_text(encoding="utf-8"), conn)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Ejecuta las consultas SQL del proyecto")
     p.add_argument("--db", default=str(DEFAULT_DB_PATH))
     p.add_argument("--query", nargs="+", help="números de consulta, por ejemplo: 01 05")

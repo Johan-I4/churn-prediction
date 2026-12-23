@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,32 @@ class Chunk:
     source: str  # nombre del archivo
     title: str  # encabezado `##` del fragmento
     text: str  # texto completo (título incluido)
+    conditions: tuple[str, ...] = ()  # a qué clientes aplica; vacío = a todos
+
+    def applies_to(self, customer: Mapping[str, object]) -> bool:
+        """True si el cliente cumple todas las condiciones del fragmento."""
+        return all(_holds(condition, customer) for condition in self.conditions)
+
+
+def _parse_conditions(line: str) -> tuple[str, ...] | None:
+    """Lee `<!-- aplica: Contract=One year|Two year; tenure<=12 -->`. None si no es esa línea."""
+    match = re.match(r"^<!--\s*aplica:\s*(.*?)\s*-->$", line.strip())
+    if not match:
+        return None
+    # Sin espacios alrededor de los signos: "One year | Two year" equivale a "One year|Two year"
+    conditions = tuple(re.sub(r"\s*(<=|=|\||;)\s*", r"\1", match.group(1)).split(";"))
+    for condition in conditions:
+        if not re.fullmatch(r"\w+(<=\d+|=[^=]+)", condition):
+            raise ValueError(f"Condición 'aplica' inválida: '{condition}' (usa columna=valor o columna<=número)")
+    return conditions
+
+
+def _holds(condition: str, customer: Mapping[str, object]) -> bool:
+    if "<=" in condition:
+        column, limit = condition.split("<=")
+        return float(customer[column]) <= float(limit)
+    column, options = condition.split("=")
+    return str(customer[column]) in options.split("|")
 
 
 def knowledge_dir() -> Path:
@@ -39,20 +66,24 @@ def knowledge_dir() -> Path:
 def split_markdown(text: str, source: str) -> list[Chunk]:
     """Un fragmento por cada encabezado `##`. Lo que va antes del primero se descarta."""
     chunks: list[Chunk] = []
-    title, lines = None, []
+    title, lines, conditions = None, [], ()
 
-    def flush():
+    def flush() -> None:
         body = "\n".join(lines).strip()
         if title and body:
-            chunks.append(Chunk(source=source, title=title, text=f"{title}\n{body}"))
+            chunks.append(Chunk(source, title, f"{title}\n{body}", conditions))
 
     for line in text.splitlines():
         match = re.match(r"^##\s+(.+?)\s*$", line)
         if match:
             flush()
-            title, lines = match.group(1), []
+            title, lines, conditions = match.group(1), [], ()
         elif title is not None:
-            lines.append(line)
+            found = _parse_conditions(line)
+            if found is None:
+                lines.append(line)
+            else:
+                conditions += found
     flush()
     return chunks
 
@@ -70,7 +101,7 @@ def load_chunks(directory: str | Path | None = None) -> list[Chunk]:
 
 
 class Retriever:
-    def __init__(self, chunks: list[Chunk]):
+    def __init__(self, chunks: list[Chunk]) -> None:
         self.chunks = chunks
         self._vectorizer = TfidfVectorizer(
             lowercase=True,
@@ -85,10 +116,25 @@ class Retriever:
     def from_directory(cls, directory: str | Path | None = None) -> "Retriever":
         return cls(load_chunks(directory))
 
-    def search(self, query: str, k: int = 3, min_score: float = 0.05) -> list[tuple[Chunk, float]]:
-        """Los k fragmentos más similares con similitud coseno >= min_score, de mayor a menor."""
+    def search(
+        self,
+        query: str,
+        k: int = 3,
+        min_score: float = 0.05,
+        customer: Mapping[str, object] | None = None,
+    ) -> list[tuple[Chunk, float]]:
+        """Los k fragmentos más similares con similitud coseno >= min_score, de mayor a menor.
+
+        TF-IDF solo compara palabras: «Mailed check» se parece a «Electronic check». Con `customer`
+        se descartan antes los fragmentos sobre segmentos a los que ese cliente no pertenece.
+        """
         if not query.strip():
             return []
         scores = cosine_similarity(self._vectorizer.transform([query]), self._matrix)[0]
-        ranked = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:k]
-        return [(self.chunks[i], float(scores[i])) for i in ranked if scores[i] >= min_score]
+        ranked = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+        hits = [
+            (self.chunks[i], float(scores[i]))
+            for i in ranked
+            if scores[i] >= min_score and (customer is None or self.chunks[i].applies_to(customer))
+        ]
+        return hits[:k]

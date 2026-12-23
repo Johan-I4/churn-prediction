@@ -8,6 +8,7 @@ import pandas as pd
 from numpy.typing import ArrayLike
 from sklearn.metrics import (
     accuracy_score,
+    brier_score_loss,
     confusion_matrix,
     f1_score,
     precision_score,
@@ -16,7 +17,14 @@ from sklearn.metrics import (
 )
 
 
-def net_benefit(y_true, proba, threshold, value_lost=500.0, offer_cost=50.0, success_rate=0.3) -> float:
+def net_benefit(
+    y_true: ArrayLike,
+    proba: ArrayLike,
+    threshold: float,
+    value_lost: float = 500.0,
+    offer_cost: float = 50.0,
+    success_rate: float = 0.3,
+) -> float:
     """Beneficio neto total de contactar a quienes tienen proba >= umbral.
 
     - Cada cliente contactado cuesta `offer_cost`.
@@ -29,7 +37,7 @@ def net_benefit(y_true, proba, threshold, value_lost=500.0, offer_cost=50.0, suc
     return true_pos * success_rate * value_lost - int(contacted.sum()) * offer_cost
 
 
-def pick_threshold(y_true, proba, **cost_kwargs) -> tuple[float, pd.DataFrame]:
+def pick_threshold(y_true: ArrayLike, proba: ArrayLike, **cost_kwargs: float) -> tuple[float, pd.DataFrame]:
     """Busca el umbral que maximiza el beneficio neto. Devuelve (umbral, tabla)."""
     grid = np.round(np.arange(0.05, 0.951, 0.01), 2)
     rows = [(t, net_benefit(y_true, proba, t, **cost_kwargs)) for t in grid]
@@ -90,6 +98,32 @@ def sensitivity(
     return pd.DataFrame(rows)
 
 
+def calibration_summary(
+    y_true: ArrayLike, proba: ArrayLike, threshold: float, half_width: float = 0.10
+) -> dict:
+    """¿Se puede leer la probabilidad como una frecuencia real?
+
+    - Brier: promedio de (p - y)², menor es mejor. Se compara con predecir siempre la tasa media.
+    - near_threshold: predicho contra observado en threshold ± half_width, la zona donde un error
+      de calibración cambia la decisión de contactar.
+    """
+    y, p = np.asarray(y_true), np.asarray(proba)
+    low, high = round(threshold - half_width, 4), round(threshold + half_width, 4)
+    near = (p >= low) & (p <= high)
+    n = int(near.sum())
+    return {
+        "brier": float(brier_score_loss(y, p)),
+        "brier_base_rate": float(brier_score_loss(y, np.full(len(y), y.mean()))),
+        "near_threshold": {
+            "low": low,
+            "high": high,
+            "n": n,
+            "mean_predicted": float(p[near].mean()) if n else None,
+            "observed_rate": float(y[near].mean()) if n else None,
+        },
+    }
+
+
 def rule_baseline(customers: pd.DataFrame) -> np.ndarray:
     """Regla de negocio sin modelo: 1.0 a los clientes mes a mes con fibra óptica, 0.0 al resto.
 
@@ -99,7 +133,7 @@ def rule_baseline(customers: pd.DataFrame) -> np.ndarray:
     return flagged.to_numpy(dtype=float)
 
 
-def classification_summary(y_true, proba, threshold) -> dict:
+def classification_summary(y_true: ArrayLike, proba: ArrayLike, threshold: float) -> dict:
     """Métricas en test a un umbral dado."""
     y_true = np.asarray(y_true)
     pred = (np.asarray(proba) >= threshold).astype(int)

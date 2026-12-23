@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from .explain import (
 )
 from .llm_client import LLMConfigError, TemplateBackend, get_explainer
 from .rag import Retriever
-from .schemas import CustomerFeatures, ExplainResponse, FactorOut, PredictionResponse
+from .schemas import CustomerFeatures, ExplainResponse, FactorComponent, FactorOut, PredictionResponse
 
 logger = logging.getLogger("churn.api")
 
@@ -37,7 +38,7 @@ DEFAULT_MODEL_PATH = "models/churn_pipeline.joblib"
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     path = Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH))
     if not path.exists():
         raise RuntimeError(
@@ -74,13 +75,13 @@ def _score(bundle: dict, customer: CustomerFeatures) -> tuple[pd.DataFrame, floa
 
 
 @app.get("/health")
-def health(request: Request):
+def health(request: Request) -> dict[str, str]:
     bundle = request.app.state.bundle
     return {"status": "ok", "model": bundle["model_name"]}
 
 
 @app.post("/predict", response_model=PredictionResponse)
-def predict(customer: CustomerFeatures, request: Request):
+def predict(customer: CustomerFeatures, request: Request) -> PredictionResponse:
     _, probability, threshold = _score(request.app.state.bundle, customer)
     return PredictionResponse(
         churn_probability=round(probability, 6),
@@ -90,7 +91,7 @@ def predict(customer: CustomerFeatures, request: Request):
 
 
 @app.post("/explain", response_model=ExplainResponse)
-def explain(customer: CustomerFeatures, request: Request):
+def explain(customer: CustomerFeatures, request: Request) -> ExplainResponse:
     """Predicción + factores exactos del modelo + contexto (RAG) + texto en lenguaje de negocio.
 
     La probabilidad y los factores los calcula siempre el modelo; el texto solo los redacta.
@@ -105,11 +106,12 @@ def explain(customer: CustomerFeatures, request: Request):
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     up, down = top_factors(explanation, k=3)
 
-    context, sources = [], []
+    chunks = []
     if state.retriever is not None:
-        for chunk, _score_value in state.retriever.search(retrieval_query(up + down), k=3):
-            context.append(chunk.text)
-            sources.append(f"{chunk.source}#{chunk.title}")
+        found = state.retriever.search(
+            retrieval_query(up + down), k=state.explainer.max_context, customer=customer.model_dump()
+        )
+        chunks = [chunk for chunk, _ in found]
 
     case = ExplanationCase(
         probability=round(probability, 6),
@@ -118,7 +120,7 @@ def explain(customer: CustomerFeatures, request: Request):
         model_name=bundle["model_name"],
         factors_up=up,
         factors_down=down,
-        context=context,
+        context=[chunk.text for chunk in chunks],
     )
 
     backend, fallback_reason = state.explainer.name, None
@@ -126,12 +128,19 @@ def explain(customer: CustomerFeatures, request: Request):
         text = state.explainer.explain(case)
     except Exception as exc:  # noqa: BLE001 - cualquier fallo externo cae a la plantilla
         logger.warning("Falló el backend '%s': %s", backend, type(exc).__name__)
+        chunks = chunks[: TemplateBackend.max_context]  # citar solo lo que usa la plantilla
         text = TemplateBackend().explain(case)
         backend, fallback_reason = "template", f"{state.explainer.name} falló: {type(exc).__name__}"
 
     to_out = lambda f: FactorOut(  # noqa: E731
         feature=f.feature, label=f.label, value=f.value,
         contribution=round(f.contribution, 6), effect=f.effect,
+        components=[
+            FactorComponent(
+                feature=c.feature, label=c.label, value=c.value, contribution=round(c.contribution, 6)
+            )
+            for c in f.components
+        ],
     )
     return ExplainResponse(
         churn_probability=case.probability,
@@ -139,7 +148,7 @@ def explain(customer: CustomerFeatures, request: Request):
         threshold=threshold,
         factors_up=[to_out(f) for f in up],
         factors_down=[to_out(f) for f in down],
-        context_sources=sources,
+        context_sources=[f"{chunk.source}#{chunk.title}" for chunk in chunks],
         explanation=text,
         backend=backend,
         fallback_reason=fallback_reason,

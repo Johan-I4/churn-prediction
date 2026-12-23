@@ -5,6 +5,17 @@
     "offer_cost": 50.0,
     "success_rate": 0.3
   },
+  "calibration": {
+    "brier": 0.13354503155585387,
+    "brier_base_rate": 0.19494088518048475,
+    "near_threshold": {
+      "low": 0.24,
+      "high": 0.44,
+      "n": 981,
+      "mean_predicted": 0.3326891160574695,
+      "observed_rate": 0.327217125382263
+    }
+  },
   "test": {
     "threshold": 0.34,
     "roc_auc": 0.8468237360820482,

@@ -53,3 +53,63 @@ def test_irrelevant_or_empty_query_returns_nothing(retriever):
 def test_missing_directory_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_chunks(tmp_path / "no_existe")
+
+
+# --------------------------------------------------------------- fragmentos que solo aplican a un segmento
+SEGMENTED = """## Mensual con fibra
+<!-- aplica: Contract=Month-to-month; InternetService=Fiber optic -->
+Dato del segmento.
+
+## Contratos largos
+<!-- aplica: Contract=One year|Two year -->
+Dato de contratos.
+
+## Primer año
+<!-- aplica: tenure<=12 -->
+Dato de antigüedad.
+
+## General
+Dato para todos.
+"""
+
+
+def test_condition_is_parsed_and_removed_from_the_text():
+    chunk = split_markdown(SEGMENTED, "x.md")[0]
+    assert chunk.text == "Mensual con fibra\nDato del segmento."
+    assert chunk.conditions == ("Contract=Month-to-month", "InternetService=Fiber optic")
+
+
+@pytest.mark.parametrize(
+    "customer, expected",
+    [
+        ({"Contract": "Month-to-month", "InternetService": "Fiber optic", "tenure": 30}, {"Mensual con fibra", "General"}),
+        ({"Contract": "Month-to-month", "InternetService": "DSL", "tenure": 12}, {"Primer año", "General"}),
+        ({"Contract": "Two year", "InternetService": "Fiber optic", "tenure": 13}, {"Contratos largos", "General"}),
+    ],
+)
+def test_search_skips_segments_the_customer_does_not_belong_to(customer, expected):
+    retriever = Retriever(split_markdown(SEGMENTED, "x.md"))
+    found = retriever.search("dato segmento contratos antigüedad todos", k=9, customer=customer)
+    assert {chunk.title for chunk, _ in found} == expected
+
+
+def test_malformed_condition_fails_when_loading():
+    with pytest.raises(ValueError, match="aplica"):
+        split_markdown("## A\n<!-- aplica: Contract -->\ntexto", "x.md")
+
+
+def test_several_condition_lines_add_up():
+    chunk = split_markdown("## A\n<!-- aplica: Contract=One year -->\n<!-- aplica: tenure<=12 -->\ntexto", "x.md")[0]
+    assert chunk.conditions == ("Contract=One year", "tenure<=12")
+
+
+def test_spaces_around_the_options_are_ignored():
+    chunk = split_markdown("## A\n<!-- aplica: Contract = One year | Two year -->\ntexto", "x.md")[0]
+    assert chunk.applies_to({"Contract": "One year"})
+    assert chunk.applies_to({"Contract": "Two year"})
+    assert not chunk.applies_to({"Contract": "Month-to-month"})
+
+
+def test_every_segment_fact_in_the_knowledge_base_declares_who_it_applies_to():
+    facts = [c for c in load_chunks() if c.source == "factores_de_riesgo.md"]
+    assert facts and all(c.conditions for c in facts)

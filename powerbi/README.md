@@ -2,11 +2,24 @@
 
 Una página sobre el proyecto de churn: cuánto se pierde, dónde se concentra y a quién conviene contactar primero. Los datos salen de un script del repo (`src/export_dashboard_data.py`), probado con `pytest`; el dashboard solo los muestra.
 
+## Pendiente de retocar en Power BI Desktop
+
+La captura todavía muestra nombres de columna como subtítulo (`por tenure_range`) y la etiqueta «Global» muy cerca de los datos. Estos cambios se hacen a mano, en Formato del objeto visual:
+
+| Visual | Título | Subtítulo |
+|---|---|---|
+| Columnas por `Contract` | Churn por tipo de contrato | Desactivado |
+| Columnas por `tenure_range` | Churn por antigüedad | Desactivado |
+| Barras por `PaymentMethod` | Churn por método de pago | Desactivado |
+| Columnas por `risk_level` | Clientes por nivel de riesgo | Desactivado |
+
+En las tres gráficas de churn, Panel de análisis > Línea de valor constante: desactiva la etiqueta «Global». Para que se siga entendiendo, añade al subtítulo de la página «línea gris: churn global (26.54 %)». Después guarda el `.pbix` y reemplaza `captura_dashboard.png`.
+
 ## Estado de validación (2026-11-24)
 
 | Parte | Estado |
 |---|---|
-| Script de exportación y sus 23 pruebas (`tests/test_export_dashboard_data.py`) | Comprobado (2026-11-24): 23/23 pasan |
+| Script de exportación (`tests/test_export_dashboard_data.py`) | Se comprueba en cada pull request con GitHub Actions |
 | Cifras de los CSV contra el README (7,043 clientes, 26.54 %, segmentos) | Comprobado (2026-11-24) con pandas, pytest y Power BI |
 | Medidas DAX (`medidas.dax`) y Power Query (`consultas.m`) | Comprobado (2026-11-24) en Power BI Desktop (`churn_dashboard.pbix`) |
 | Cómo se ve el dashboard, colores, legibilidad y archivo `.pbix` (451 KB) | Comprobado (2026-11-24): publicado en `captura_dashboard.png` y `churn_dashboard.pbix` |
@@ -42,7 +55,7 @@ Dos tablas, **sin relaciones** (a propósito: `resumen_modelo` es una tabla de p
 | `churn_probability` | Probabilidad del modelo (sin redondear) |
 | `predicted_churn` | 1 si la probabilidad ≥ umbral guardado en el modelo (0.34) |
 | `risk_level` / `risk_order` | Bajo (p < 0.17), Medio (0.17 ≤ p < 0.34), Alto (0.34 ≤ p < 0.68), Muy alto (p ≥ 0.68) y su orden 1–4 |
-| `top_factor_*` | Factor que más sube el riesgo del cliente (`src/explain.py`, contribución exacta de la regresión logística) |
+| `top_factor_*` | Factor que más sube el riesgo del cliente (`src/explain.py`, contribución exacta de la regresión logística). Las variables redundantes van sumadas en `tenure_group` (antigüedad y facturación) y `services_group` (servicios y cargo mensual) |
 
 **`resumen_modelo`** (1 fila): `threshold`, `n_train`, `n_test` y las métricas del test (`test_roc_auc`, `test_precision`, `test_recall`, `test_f1`, `test_accuracy`, matriz de confusión), tomadas de `reports/metrics.json`.
 
@@ -51,7 +64,7 @@ Dos tablas, **sin relaciones** (a propósito: `resumen_modelo` es una tabla de p
 - **Leakage.** El modelo vio el 80 % de los clientes. Los 7,043 están puntuados para poder priorizar, pero **AUC, precision y recall solo salen del test**. Antes de exportar, el script recalcula esas tres métricas con las filas `split = test` y se detiene si no coinciden con `metrics.json` (así detecta una semilla o un `--test-size` distinto).
 - **Churn %, clientes e ingreso en bajas** son datos reales de los 7,043 clientes; no dependen del modelo.
 - **Niveles de riesgo.** Los cortes (0.5× y 2× el umbral) son una decisión de diseño anclada al umbral, no un resultado estadístico. Para las filas `train` las probabilidades son *in-sample*: sirven para priorizar, no para medir desempeño.
-- **Factor principal.** Las contribuciones numéricas se miden contra el promedio del train y variables correlacionadas (cargo mensual, cargo total, antigüedad) pueden dar signos contraintuitivos. Son asociaciones, no causas. Si algún día el modelo deja de ser regresión logística, esas columnas salen vacías.
+- **Factor principal.** Las contribuciones numéricas se miden contra el promedio del train. Cargo mensual, cargo total, antigüedad y servicios miden casi lo mismo, así que se suman en dos grupos antes de elegir el principal. Son asociaciones, no causas. Si algún día el modelo deja de ser regresión logística, esas columnas salen vacías.
 - **Moneda.** El dataset no declara moneda; el dashboard muestra el ingreso sin símbolo.
 
 ## Paso a paso (PowerShell y Power BI Desktop)
@@ -67,7 +80,7 @@ python -m src.train --data data/WA_Fn-UseC_-Telco-Customer-Churn.csv   # solo si
 python -m src.export_dashboard_data
 ```
 
-Tarda alrededor de un minuto. Debe terminar con `Clientes: 7,043  |  churn global: 26.54 %` y `Comprobación OK`.
+Tarda unos segundos. Debe terminar con `Clientes: 7,043  |  churn global: 26.54 %` y `Comprobación OK`.
 Verifica la codificación (en Windows PowerShell 5.1 hace falta `-Encoding UTF8` o verás `AntigÃ¼edad`):
 
 ```powershell
@@ -120,7 +133,7 @@ Archivo > Opciones > Carga de datos: desactiva "Fecha y hora automáticas" (no h
 | Tarjetas y bordes | blanco `#FFFFFF`, borde `#D9DEE5` |
 | Riesgo Bajo / Medio / Alto / Muy alto | `#8FB996` / `#F2C14E` / `#E8833A` / `#B23A3A` |
 
-Detalles: etiquetas de datos activadas, formato del eje en `0%`, sin cuadrículas pesadas. En las 3 gráficas de churn, Panel de análisis > Línea de valor constante = `0.2654` (churn global; línea gris discontinua con etiqueta «Global»). Para que los segmentadores no afecten las tarjetas de desempeño no hace falta configurar nada: `resumen_modelo` no tiene relaciones.
+Detalles: etiquetas de datos activadas, formato del eje en `0%`, sin cuadrículas pesadas. En las 3 gráficas de churn, Panel de análisis > Línea de valor constante = `0.2654` (churn global; línea gris discontinua sin etiqueta: se explica en el subtítulo de la página). Para que los segmentadores no afecten las tarjetas de desempeño no hace falta configurar nada: `resumen_modelo` no tiene relaciones.
 
 ### 7. Guardar y capturar
 

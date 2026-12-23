@@ -112,3 +112,17 @@ def test_invalid_backend_name(monkeypatch):
     monkeypatch.setenv("LLM_BACKEND", "otro")
     with pytest.raises(LLMConfigError, match="no es válido"):
         get_explainer()
+
+
+def test_template_text_depends_on_the_retrieved_context(case):
+    """Si la API cita un documento, ese documento tiene que haber influido en el texto."""
+    with_context = TemplateBackend().explain(case)
+    case.context = []
+    without_context = TemplateBackend().explain(case)
+    assert "El umbral es 0.34." in with_context
+    assert "El umbral es 0.34." not in without_context
+
+
+def test_each_backend_declares_how_many_fragments_it_uses():
+    assert TemplateBackend.max_context == 1
+    assert AnthropicBackend.max_context == 3

@@ -6,9 +6,10 @@ Uso:
 Genera:
     models/churn_pipeline.joblib   pipeline + umbral (lo usa la API)
     reports/cv_results.csv         tabla de validación cruzada
-    reports/results.md             resultados listos para pegar en el README
+    reports/results.md             resumen de resultados en Markdown
     reports/metrics.json           métricas en test
     reports/precision_recall.png   curva precision-recall con el umbral elegido
+    reports/calibration.png        curva de calibración (predicho contra observado)
 """
 from __future__ import annotations
 
@@ -24,7 +25,9 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import sklearn  # noqa: E402
+from numpy.typing import ArrayLike  # noqa: E402
 from sklearn.base import clone  # noqa: E402
+from sklearn.calibration import calibration_curve  # noqa: E402
 from sklearn.metrics import (  # noqa: E402
     f1_score,
     make_scorer,
@@ -38,10 +41,12 @@ from sklearn.model_selection import (  # noqa: E402
     cross_validate,
     train_test_split,
 )
+from sklearn.pipeline import Pipeline  # noqa: E402
 
 from .data import DEFAULT_DATA_PATH, load_xy  # noqa: E402
 from .evaluate import (  # noqa: E402
     break_even_success_rate,
+    calibration_summary,
     classification_summary,
     net_benefit,
     pick_threshold,
@@ -60,7 +65,8 @@ SCORING = {
 }
 
 
-def parse_args(argv=None):
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Opciones de línea de comandos: datos, semilla, folds y supuestos de costos."""
     p = argparse.ArgumentParser(description="Entrena el modelo de churn")
     p.add_argument("--data", default=str(DEFAULT_DATA_PATH))
     p.add_argument("--models-dir", default="models")
@@ -76,6 +82,7 @@ def parse_args(argv=None):
 
 
 def df_to_markdown(df: pd.DataFrame, index_name: str = "Modelo") -> str:
+    """Tabla Markdown con el índice como primera columna."""
     cols = [index_name] + list(df.columns)
     lines = ["| " + " | ".join(cols) + " |", "|" + "|".join(["---"] * len(cols)) + "|"]
     for name, row in df.iterrows():
@@ -83,7 +90,10 @@ def df_to_markdown(df: pd.DataFrame, index_name: str = "Modelo") -> str:
     return "\n".join(lines)
 
 
-def run_cv(models: dict, X, y, cv) -> pd.DataFrame:
+def run_cv(
+    models: dict[str, Pipeline], X: pd.DataFrame, y: pd.Series, cv: StratifiedKFold
+) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Evalúa los modelos en los mismos folds. Devuelve (tabla ordenada por AUC, AUC medio)."""
     rows, means = {}, {}
     for name, pipe in models.items():
         res = cross_validate(pipe, X, y, cv=cv, scoring=SCORING, n_jobs=None)
@@ -97,7 +107,8 @@ def run_cv(models: dict, X, y, cv) -> pd.DataFrame:
     return table.loc[order], means
 
 
-def plot_pr(y, proba, threshold, path: Path):
+def plot_pr(y: ArrayLike, proba: ArrayLike, threshold: float, path: Path) -> None:
+    """Curva precision-recall con el punto del umbral elegido."""
     precision, recall, _ = precision_recall_curve(y, proba)
     summary = classification_summary(y, proba, threshold)
     fig, ax = plt.subplots(figsize=(6, 4.5))
@@ -120,7 +131,39 @@ def plot_pr(y, proba, threshold, path: Path):
     plt.close(fig)
 
 
-def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
+def plot_calibration(y: ArrayLike, proba: ArrayLike, threshold: float, path: Path) -> None:
+    """Predicho contra observado en 10 grupos del mismo tamaño (deciles de probabilidad)."""
+    observed, predicted = calibration_curve(y, proba, n_bins=10, strategy="quantile")
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    ax.plot([0, 1], [0, 1], ls="--", color="gray", label="Calibración perfecta")
+    ax.plot(predicted, observed, marker="o", lw=2, label=f"Modelo (CV, {len(observed)} grupos)")
+    ax.axvline(threshold, ls=":", color="crimson", label=f"Umbral elegido = {threshold:.2f}")
+    ax.set_xlabel("Probabilidad media predicha")
+    ax.set_ylabel("Proporción real de bajas")
+    ax.set_title("Calibración (predicciones out-of-fold en train)")
+    ax.legend(loc="upper left")
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def to_json(data: object) -> str:
+    """JSON estándar: los valores no finitos (inf, nan) se guardan como null."""
+
+    def clean(value: object) -> object:
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        return None if isinstance(value, float) and not np.isfinite(value) else value
+
+    return json.dumps(clean(data), indent=2, ensure_ascii=False, allow_nan=False)
+
+
+def strategy_row(
+    name: str, y: ArrayLike, proba: ArrayLike, threshold: float, cost: dict[str, float]
+) -> str:
     """Fila Markdown con el resultado de contactar a quienes tienen proba >= umbral."""
     summary = classification_summary(y, proba, threshold)
     contacted = int((np.asarray(proba) >= threshold).sum())
@@ -128,7 +171,8 @@ def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
     return f"| {name} | {contacted} | {summary['precision']:.1%} | {summary['recall']:.1%} | {gain:,.0f} |"
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> dict:
+    """Entrena, elige el umbral, evalúa una vez en test y guarda modelo y reportes."""
     args = parse_args(argv)
     models_dir, reports_dir = Path(args.models_dir), Path(args.reports_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
@@ -157,7 +201,10 @@ def main(argv=None):
     oof = cross_val_predict(clone(models[best_name]), X_train, y_train, cv=cv, method="predict_proba")[:, 1]
     threshold, _ = pick_threshold(y_train, oof, **cost)
     plot_pr(y_train, oof, threshold, reports_dir / "precision_recall.png")
-    print(f"Umbral elegido: {threshold:.2f}")
+    plot_calibration(y_train, oof, threshold, reports_dir / "calibration.png")
+    calibration = calibration_summary(y_train, oof, threshold)
+    near = calibration["near_threshold"]
+    print(f"Umbral elegido: {threshold:.2f}  |  Brier: {calibration['brier']:.4f}")
 
     # 3) Entrenamiento final y evaluación en test (una sola vez)
     final = clone(models[best_name]).fit(X_train, y_train)
@@ -180,11 +227,12 @@ def main(argv=None):
     metrics = {
         "best_model": best_name,
         "cost_assumptions": cost,
+        "calibration": calibration,
         "test": test,
         "sensitivity": sens.to_dict(orient="records"),
     }
     (reports_dir / "metrics.json").write_text(
-        json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
+        to_json(metrics), encoding="utf-8"
     )
 
     cm = test["confusion_matrix"]
@@ -207,7 +255,23 @@ def main(argv=None):
         f"{args.offer_cost:g} y retiene al cliente con probabilidad {args.success_rate:g}. "
         f"El umbral que maximiza el beneficio neto (sobre predicciones out-of-fold) es **{threshold:.2f}**.",
         "",
-        "![Curva precision-recall](reports/precision_recall.png)",
+        "![Curva precision-recall](precision_recall.png)",
+        "",
+        "### Calibración (predicciones out-of-fold en train)",
+        "",
+        f"Brier = {calibration['brier']:.4f}, frente a {calibration['brier_base_rate']:.4f} de predecir "
+        "siempre la tasa media (menor es mejor).",
+        *(
+            [
+                f"Entre {near['low']:.2f} y {near['high']:.2f}, la zona del umbral, el modelo predice en "
+                f"promedio {near['mean_predicted']:.1%} y se fue el {near['observed_rate']:.1%} "
+                f"({near['n']} clientes)."
+            ]
+            if near["n"]
+            else []
+        ),
+        "",
+        "![Curva de calibración](calibration.png)",
         "",
         "### Test (usado una sola vez)",
         "",
@@ -259,7 +323,7 @@ def main(argv=None):
 
     print(f"\nTest: AUC={test['roc_auc']:.4f}  precision={test['precision']:.3f}  recall={test['recall']:.3f}")
     print(f"Modelo guardado en {models_dir / 'churn_pipeline.joblib'}")
-    print(f"Resultados para el README en {reports_dir / 'results.md'}")
+    print(f"Resumen de resultados en {reports_dir / 'results.md'}")
     return metrics
 
 

@@ -28,10 +28,19 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
 
 from .data import DEFAULT_DATA_PATH, RAW_FEATURES, TARGET, load_clean
 from .evaluate import classification_summary
-from .explain import UnsupportedModelError, explain_customer, top_factors
+from .explain import (
+    FACTOR_GROUPS,
+    FEATURE_LABELS,
+    UnsupportedModelError,
+    contribution_matrix,
+    format_value,
+    group_value,
+)
+from .features import add_features
 
 DEFAULT_MODEL_PATH = Path("models/churn_pipeline.joblib")
 DEFAULT_METRICS_PATH = Path("reports/metrics.json")
@@ -116,39 +125,47 @@ def assign_split(y: pd.Series, test_size: float = 0.2, seed: int = 42) -> pd.Ser
     return split
 
 
-def top_risk_factors(pipeline, X: pd.DataFrame) -> pd.DataFrame:
+def _factor_values(feature: str, raw: pd.DataFrame) -> list[str]:
+    """Valor legible del factor (variable suelta o grupo) para cada fila de `raw`."""
+    if feature not in FACTOR_GROUPS:
+        return [format_value(v) for v in raw[feature]]
+    names = list(FACTOR_GROUPS[feature][1])
+    return [
+        group_value(feature, {name: format_value(v) for name, v in zip(names, row)})
+        for row in raw[names].itertuples(index=False)
+    ]
+
+
+def top_risk_factors(pipeline: Pipeline, X: pd.DataFrame) -> pd.DataFrame:
     """Factor que más sube el riesgo de cada cliente, con `src/explain.py` (contribución exacta).
 
-    Si el modelo no es una regresión logística no hay explicación exacta: las columnas quedan vacías.
+    Calcula las contribuciones de todos a la vez y toma el máximo por fila. Si el modelo no es una
+    regresión logística no hay explicación exacta: las columnas quedan vacías.
     """
-    empty = {
-        "top_factor_feature": "",
-        "top_factor_label": "",
-        "top_factor_value": "",
-        "top_factor_text": "",
-        "top_factor_contribution": np.nan,
-    }
-    rows = []
-    for i in range(len(X)):
-        try:
-            explanation = explain_customer(pipeline, X.iloc[[i]])
-        except UnsupportedModelError:
-            return pd.DataFrame([empty] * len(X), index=X.index)
-        up, _ = top_factors(explanation, k=1)
-        if not up:  # ningún factor sube el riesgo de este cliente
-            rows.append(dict(empty))
-            continue
-        f = up[0]
-        rows.append(
-            {
-                "top_factor_feature": f.feature,
-                "top_factor_label": f.label,
-                "top_factor_value": f.value,
-                "top_factor_text": f"{f.label} = {f.value}",
-                "top_factor_contribution": round(f.contribution, 6),
-            }
-        )
-    return pd.DataFrame(rows, index=X.index)
+    text_columns = ["top_factor_feature", "top_factor_label", "top_factor_value", "top_factor_text"]
+    out = pd.DataFrame("", index=X.index, columns=text_columns).astype(object)
+    out["top_factor_contribution"] = np.nan
+    try:
+        contributions = contribution_matrix(pipeline, X)
+    except UnsupportedModelError:
+        return out
+
+    groups = {key: contributions[list(names)].sum(axis=1) for key, (_, names) in FACTOR_GROUPS.items()}
+    grouped_variables = [name for _, names in FACTOR_GROUPS.values() for name in names]
+    factors = pd.concat([pd.DataFrame(groups), contributions.drop(columns=grouped_variables)], axis=1)
+    best = factors.idxmax(axis=1).where(factors.max(axis=1) > 0)  # NaN: nada sube su riesgo
+
+    raw = add_features(X)
+    for feature in best.dropna().unique():
+        rows = best == feature
+        label = FACTOR_GROUPS[feature][0] if feature in FACTOR_GROUPS else FEATURE_LABELS.get(feature, feature)
+        values = _factor_values(feature, raw[rows])
+        out.loc[rows, "top_factor_feature"] = feature
+        out.loc[rows, "top_factor_label"] = label
+        out.loc[rows, "top_factor_value"] = values
+        out.loc[rows, "top_factor_text"] = [f"{label} = {value}" for value in values]
+        out.loc[rows, "top_factor_contribution"] = factors.loc[rows, feature].round(6)
+    return out
 
 
 def build_clients_table(
@@ -189,7 +206,9 @@ def build_clients_table(
     return out[CLIENT_COLUMNS]
 
 
-def verify_split_against_metrics(clients: pd.DataFrame, metrics: dict, threshold: float, tol: float = 1e-3):
+def verify_split_against_metrics(
+    clients: pd.DataFrame, metrics: dict, threshold: float, tol: float = 1e-3
+) -> dict:
     """Recalcula AUC, precision y recall SOLO con split = test y los compara con metrics.json.
 
     Si no coinciden, la partición reproducida no es la del entrenamiento (otra semilla,
@@ -266,7 +285,7 @@ def export(
     return paths
 
 
-def parse_args(argv=None):
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Exporta los CSV para el dashboard de Power BI")
     p.add_argument("--data", default=str(DEFAULT_DATA_PATH))
     p.add_argument("--model", default=str(DEFAULT_MODEL_PATH))
@@ -278,9 +297,9 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
-def main(argv=None) -> dict[str, Path]:
+def main(argv: list[str] | None = None) -> dict[str, Path]:
     args = parse_args(argv)
-    print("Puntuando clientes y calculando el factor principal (tarda alrededor de un minuto)...")
+    print("Puntuando clientes y calculando el factor principal...")
     paths = export(args.data, args.model, args.metrics, args.out_dir, args.test_size, args.seed)
     clients = pd.read_csv(paths["clientes"], encoding="utf-8")
     print(f"Clientes: {len(clients):,}  |  churn global: {clients['churn'].mean():.2%}")

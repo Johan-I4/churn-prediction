@@ -4,6 +4,7 @@
 - Las pruebas "con datos reales" comprueban las cifras del README y se omiten solas si
   falta el CSV real o el modelo entrenado (models/*.joblib no se sube a GitHub).
 """
+import copy
 import json
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
@@ -29,6 +31,7 @@ from src.export_dashboard_data import (
     export,
     risk_level,
     tenure_range,
+    top_risk_factors,
 )
 from src.modeling import build_pipeline
 
@@ -162,6 +165,36 @@ def test_top_factor_is_the_one_from_src_explain(exported, trained, xy):
         assert c.loc[i, "top_factor_contribution"] == pytest.approx(up[0].contribution, abs=1e-6)
         assert c.loc[i, "top_factor_text"] == f"{up[0].label} = {up[0].value}"
     assert (c["top_factor_contribution"].dropna() > 0).all()  # solo factores que SUBEN el riesgo
+
+
+def test_batch_factors_match_the_one_by_one_explanation(trained, xy):
+    """La versión vectorizada y la de /explain deben contar la misma historia."""
+    X, _ = xy
+    pipeline = trained["bundle"]["pipeline"]
+    sample = X.iloc[::20]  # 40 clientes
+    batch = top_risk_factors(pipeline, sample)
+    assert batch.index.equals(sample.index)
+    for i in sample.index:
+        up, _ = top_factors(explain_customer(pipeline, X.loc[[i]]), k=1)
+        assert batch.loc[i, "top_factor_text"] == f"{up[0].label} = {up[0].value}"
+        assert batch.loc[i, "top_factor_contribution"] == pytest.approx(up[0].contribution, abs=1e-6)
+
+
+def test_all_customers_are_transformed_in_a_single_call(trained, xy, monkeypatch):
+    X, _ = xy
+    calls = []
+    original = ColumnTransformer.transform
+    monkeypatch.setattr(ColumnTransformer, "transform", lambda self, Z: calls.append(len(Z)) or original(self, Z))
+    top_risk_factors(trained["bundle"]["pipeline"], X.head(50))
+    assert calls == [50]
+
+
+def test_customer_without_risk_factors_gets_empty_columns(trained, xy):
+    X, _ = xy
+    pipeline = copy.deepcopy(trained["bundle"]["pipeline"])
+    pipeline.named_steps["model"].coef_[:] = 0.0
+    batch = top_risk_factors(pipeline, X.head(3))
+    assert batch["top_factor_text"].eq("").all() and batch["top_factor_contribution"].isna().all()
 
 
 def test_non_ascii_labels_survive_the_utf8_round_trip(exported):

@@ -1,6 +1,7 @@
 """Construcción del Pipeline de scikit-learn."""
 from __future__ import annotations
 
+from sklearn.base import ClassifierMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
@@ -26,12 +27,13 @@ def build_preprocessor() -> Pipeline:
     return Pipeline([("features", FunctionTransformer(add_features)), ("columns", columns)])
 
 
-def build_pipeline(model) -> Pipeline:
+def build_pipeline(model: ClassifierMixin) -> Pipeline:
     """Pipeline completo: recibe el DataFrame crudo y devuelve predicciones."""
     return Pipeline([("preprocess", build_preprocessor()), ("model", model)])
 
 
-def get_models(seed: int = 42) -> dict:
+def get_models(seed: int = 42) -> dict[str, Pipeline]:
+    """Modelos candidatos, cada uno con su propio preprocesamiento."""
     return {
         "Baseline (clase mayoritaria)": build_pipeline(DummyClassifier(strategy="most_frequent")),
         "Regresión logística": build_pipeline(LogisticRegression(max_iter=1000)),
