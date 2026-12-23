@@ -65,7 +65,8 @@ Retener a un cliente cuesta menos que conseguir uno nuevo. Dado el perfil de un 
 3. **Variables derivadas ([`src/features.py`](src/features.py)):** número de servicios adicionales, cargo mensual relativo a la antigüedad e indicador de cliente nuevo ($\text{tenure} \le 6$ meses).
 4. **Validación cruzada estratificada (5 folds):** compara sobre las mismas particiones un baseline mayoritario, regresión logística, Random Forest y `HistGradientBoostingClassifier`, con ROC-AUC como métrica principal.
 5. **Umbral por costos ([`src/evaluate.py`](src/evaluate.py)):** elige el corte que maximiza el beneficio neto con predicciones *out-of-fold* del entrenamiento, así el test no influye en la decisión. Supuestos por defecto (configurables con `python -m src.train --help`): cliente perdido $V = 500$, oferta de retención $C = 50$, probabilidad de que la oferta funcione $s = 0.30$. Son supuestos, no mediciones, y el dataset no declara moneda.
-6. **Regresión logística desde cero ([`src/logreg_scratch.py`](src/logreg_scratch.py)):** versión vectorizada en NumPy con descenso de gradiente, validada contra scikit-learn.
+6. **Calibración:** el umbral supone que un 0.34 predicho equivale a un 34 % real, así que se mide con el puntaje de Brier y una curva de calibración.
+7. **Regresión logística desde cero ([`src/logreg_scratch.py`](src/logreg_scratch.py)):** versión vectorizada en NumPy con descenso de gradiente y la misma penalización L2 que scikit-learn, $\lambda = 1/(Cn)$. Se comparan probabilidades y no solo el AUC: en test difieren 0.0017 de media y 0.014 como máximo tras 5,000 iteraciones.
 
 ## Resultados
 
@@ -78,7 +79,15 @@ Retener a un cliente cuesta menos que conseguir uno nuevo. Dado el perfil de un 
 | Gradient Boosting (HistGB) | `0.8366 ± 0.0056` | `0.6369 ± 0.0244` | `0.5084 ± 0.0212` | `0.5652 ± 0.0203` | `0.7925 ± 0.0098` |
 | Baseline (clase mayoritaria) | `0.5000 ± 0.0000` | `0.0000 ± 0.0000` | `0.0000 ± 0.0000` | `0.0000 ± 0.0000` | `0.7346 ± 0.0001` |
 
-**Por qué regresión logística:** su AUC supera al de Random Forest por 0.005, una diferencia menor que la desviación entre folds, así que en rendimiento están prácticamente empatados. Se eligió la logística porque es más simple y porque permite explicar cada predicción de forma exacta (ver `/explain`).
+**¿Y si se ajustan los árboles?** La tabla usa los árboles sin ajustar, y eso favorece a la logística. Con una búsqueda aleatoria de 20 combinaciones por modelo ([`src/tune.py`](src/tune.py)) y 10 folds nuevos, iguales para todos:
+
+| Modelo | AUC sin ajustar | AUC ajustado | Diferencia contra la logística | p (Nadeau-Bengio) |
+| :--- | :---: | :---: | :---: | :---: |
+| Regresión logística | `0.8490` | – | – | – |
+| Random Forest | `0.8446` | `0.8473` | `−0.0017` | 0.26 |
+| Gradient Boosting (HistGB) | `0.8358` | `0.8497` | `+0.0007` | 0.65 |
+
+**Por qué regresión logística:** no porque gane, sino porque empata. HistGB ajustado queda 0.0007 por encima, una diferencia que no se distingue del azar. A igual rendimiento se eligió la logística, que es más simple y permite explicar cada predicción de forma exacta (ver `/explain`).
 
 ### Evaluación final en test (umbral = `0.34`)
 
@@ -96,6 +105,12 @@ Con 73.46 % de clientes que se quedan, `accuracy` por sí sola engaña: un model
 **Matriz de confusión en test ($n = 1{,}409$):** TP = 272, FP = 212, FN = 102, TN = 823.
 
 ![Curva precision-recall](reports/precision_recall.png)
+
+### Calibración
+
+![Curva de calibración](reports/calibration.png)
+
+El puntaje de Brier, $\frac{1}{n}\sum_i (p_i - y_i)^2$, es `0.1335`, frente a `0.1949` de predecir siempre la tasa media. En la zona que decide a quién contactar (probabilidad entre 0.24 y 0.44) el modelo predice en promedio 33.3 % y se fue el 32.7 %. Por eso el umbral encontrado por búsqueda, `0.34`, coincide con el teórico $C/(sV) = 1/3$.
 
 ### Beneficio neto simulado
 
@@ -215,6 +230,7 @@ pytest -v                      # usa datos sintéticos; no necesita el CSV real
 python -m src.build_db         # crea data/churn.db
 python -m src.run_queries      # ejecuta las 12 consultas
 python -m src.logreg_scratch   # compara la versión NumPy contra scikit-learn
+python -m src.tune             # ajusta los árboles; tarda bastante y no hace falta para la API
 ```
 
 <details>
@@ -232,6 +248,7 @@ python -m src.logreg_scratch   # compara la versión NumPy contra scikit-learn
 │   ├── modeling.py          # Preprocesamiento y modelos candidatos
 │   ├── evaluate.py          # Métricas y umbral por costos
 │   ├── train.py             # Validación cruzada, evaluación y serialización (.joblib)
+│   ├── tune.py              # Ajuste acotado de los árboles y comparación pareada
 │   ├── logreg_scratch.py    # Regresión logística vectorizada en NumPy
 │   ├── schemas.py           # Contratos de entrada/salida (Pydantic v2)
 │   ├── api.py               # FastAPI (/health, /predict, /explain)
@@ -259,11 +276,10 @@ python -m src.logreg_scratch   # compara la versión NumPy contra scikit-learn
 - El umbral `0.34` depende de los supuestos de costos y de la tasa de éxito de la oferta.
 - El modelo mide asociación, no causalidad: cambiar el tipo de contrato no garantiza por sí solo que el cliente se quede.
 - Las contribuciones de `/explain` también son asociaciones; variables correlacionadas (cargo mensual, cargo total, antigüedad) pueden mostrar signos contraintuitivos si se leen por separado.
-- Sin búsqueda exhaustiva de hiperparámetros; en este conjunto tabular, los modelos de árboles no superaron a la regresión logística regularizada.
+- La búsqueda de hiperparámetros es acotada (20 combinaciones por modelo); una más amplia podría encontrar árboles algo mejores.
 
 ## Próximos pasos
 
-- Búsqueda acotada de hiperparámetros (`RandomizedSearchCV`).
 - Explicabilidad global y local con SHAP y análisis de errores por segmento.
 - Registro de experimentos con MLflow e integración continua con GitHub Actions.
 

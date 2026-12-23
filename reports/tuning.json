@@ -1,0 +1,33 @@
+{
+  "n_iter": 20,
+  "eval_folds": 10,
+  "reference_auc": 0.8489784391817443,
+  "models": {
+    "Random Forest": {
+      "best_params": {
+        "min_samples_leaf": 20,
+        "max_features": "sqrt",
+        "max_depth": 6
+      },
+      "auc_default": 0.8445940463503432,
+      "auc_tuned": 0.847265645643354,
+      "mean_difference": -0.0017127935383902226,
+      "t_corrected": -1.1980491682429046,
+      "p_value": 0.2614948322111411
+    },
+    "Gradient Boosting (HistGB)": {
+      "best_params": {
+        "l2_regularization": 1.050619945159704,
+        "learning_rate": 0.03573884768117847,
+        "max_iter": 100,
+        "max_leaf_nodes": 8,
+        "min_samples_leaf": 100
+      },
+      "auc_default": 0.8358477057599366,
+      "auc_tuned": 0.8496893234591327,
+      "mean_difference": 0.0007108842773886015,
+      "t_corrected": 0.4760495319587946,
+      "p_value": 0.6453826633256488
+    }
+  }
+}
