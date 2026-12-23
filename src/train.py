@@ -128,7 +128,7 @@ def plot_calibration(y, proba, threshold: float, path: Path) -> None:
     observed, predicted = calibration_curve(y, proba, n_bins=10, strategy="quantile")
     fig, ax = plt.subplots(figsize=(6, 4.5))
     ax.plot([0, 1], [0, 1], ls="--", color="gray", label="Calibración perfecta")
-    ax.plot(predicted, observed, marker="o", lw=2, label="Modelo (CV, 10 grupos)")
+    ax.plot(predicted, observed, marker="o", lw=2, label=f"Modelo (CV, {len(observed)} grupos)")
     ax.axvline(threshold, ls=":", color="crimson", label=f"Umbral elegido = {threshold:.2f}")
     ax.set_xlabel("Probabilidad media predicha")
     ax.set_ylabel("Proporción real de bajas")
@@ -138,6 +138,19 @@ def plot_calibration(y, proba, threshold: float, path: Path) -> None:
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
+
+
+def to_json(data: object) -> str:
+    """JSON estándar: los valores no finitos (inf, nan) se guardan como null."""
+
+    def clean(value: object) -> object:
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        return None if isinstance(value, float) and not np.isfinite(value) else value
+
+    return json.dumps(clean(data), indent=2, ensure_ascii=False, allow_nan=False)
 
 
 def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
@@ -208,7 +221,7 @@ def main(argv=None):
         "sensitivity": sens.to_dict(orient="records"),
     }
     (reports_dir / "metrics.json").write_text(
-        json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
+        to_json(metrics), encoding="utf-8"
     )
 
     cm = test["confusion_matrix"]
