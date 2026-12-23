@@ -8,6 +8,7 @@ import pandas as pd
 from numpy.typing import ArrayLike
 from sklearn.metrics import (
     accuracy_score,
+    brier_score_loss,
     confusion_matrix,
     f1_score,
     precision_score,
@@ -88,6 +89,32 @@ def sensitivity(
             }
         )
     return pd.DataFrame(rows)
+
+
+def calibration_summary(
+    y_true: ArrayLike, proba: ArrayLike, threshold: float, half_width: float = 0.10
+) -> dict:
+    """¿Se puede leer la probabilidad como una frecuencia real?
+
+    - Brier: promedio de (p - y)², menor es mejor. Se compara con predecir siempre la tasa media.
+    - near_threshold: predicho contra observado en threshold ± half_width, la zona donde un error
+      de calibración cambia la decisión de contactar.
+    """
+    y, p = np.asarray(y_true), np.asarray(proba)
+    low, high = round(threshold - half_width, 4), round(threshold + half_width, 4)
+    near = (p >= low) & (p <= high)
+    n = int(near.sum())
+    return {
+        "brier": float(brier_score_loss(y, p)),
+        "brier_base_rate": float(brier_score_loss(y, np.full(len(y), y.mean()))),
+        "near_threshold": {
+            "low": low,
+            "high": high,
+            "n": n,
+            "mean_predicted": float(p[near].mean()) if n else None,
+            "observed_rate": float(y[near].mean()) if n else None,
+        },
+    }
 
 
 def rule_baseline(customers: pd.DataFrame) -> np.ndarray:

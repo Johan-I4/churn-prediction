@@ -9,6 +9,7 @@ Genera:
     reports/results.md             resultados listos para pegar en el README
     reports/metrics.json           métricas en test
     reports/precision_recall.png   curva precision-recall con el umbral elegido
+    reports/calibration.png        curva de calibración (predicho contra observado)
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import sklearn  # noqa: E402
 from sklearn.base import clone  # noqa: E402
+from sklearn.calibration import calibration_curve  # noqa: E402
 from sklearn.metrics import (  # noqa: E402
     f1_score,
     make_scorer,
@@ -42,6 +44,7 @@ from sklearn.model_selection import (  # noqa: E402
 from .data import DEFAULT_DATA_PATH, load_xy  # noqa: E402
 from .evaluate import (  # noqa: E402
     break_even_success_rate,
+    calibration_summary,
     classification_summary,
     net_benefit,
     pick_threshold,
@@ -120,6 +123,23 @@ def plot_pr(y, proba, threshold, path: Path):
     plt.close(fig)
 
 
+def plot_calibration(y, proba, threshold: float, path: Path) -> None:
+    """Predicho contra observado en 10 grupos del mismo tamaño (deciles de probabilidad)."""
+    observed, predicted = calibration_curve(y, proba, n_bins=10, strategy="quantile")
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    ax.plot([0, 1], [0, 1], ls="--", color="gray", label="Calibración perfecta")
+    ax.plot(predicted, observed, marker="o", lw=2, label="Modelo (CV, 10 grupos)")
+    ax.axvline(threshold, ls=":", color="crimson", label=f"Umbral elegido = {threshold:.2f}")
+    ax.set_xlabel("Probabilidad media predicha")
+    ax.set_ylabel("Proporción real de bajas")
+    ax.set_title("Calibración (predicciones out-of-fold en train)")
+    ax.legend(loc="upper left")
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
 def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
     """Fila Markdown con el resultado de contactar a quienes tienen proba >= umbral."""
     summary = classification_summary(y, proba, threshold)
@@ -157,7 +177,10 @@ def main(argv=None):
     oof = cross_val_predict(clone(models[best_name]), X_train, y_train, cv=cv, method="predict_proba")[:, 1]
     threshold, _ = pick_threshold(y_train, oof, **cost)
     plot_pr(y_train, oof, threshold, reports_dir / "precision_recall.png")
-    print(f"Umbral elegido: {threshold:.2f}")
+    plot_calibration(y_train, oof, threshold, reports_dir / "calibration.png")
+    calibration = calibration_summary(y_train, oof, threshold)
+    near = calibration["near_threshold"]
+    print(f"Umbral elegido: {threshold:.2f}  |  Brier: {calibration['brier']:.4f}")
 
     # 3) Entrenamiento final y evaluación en test (una sola vez)
     final = clone(models[best_name]).fit(X_train, y_train)
@@ -180,6 +203,7 @@ def main(argv=None):
     metrics = {
         "best_model": best_name,
         "cost_assumptions": cost,
+        "calibration": calibration,
         "test": test,
         "sensitivity": sens.to_dict(orient="records"),
     }
@@ -208,6 +232,22 @@ def main(argv=None):
         f"El umbral que maximiza el beneficio neto (sobre predicciones out-of-fold) es **{threshold:.2f}**.",
         "",
         "![Curva precision-recall](reports/precision_recall.png)",
+        "",
+        "### Calibración (predicciones out-of-fold en train)",
+        "",
+        f"Brier = {calibration['brier']:.4f}, frente a {calibration['brier_base_rate']:.4f} de predecir "
+        "siempre la tasa media (menor es mejor).",
+        *(
+            [
+                f"Entre {near['low']:.2f} y {near['high']:.2f}, la zona del umbral, el modelo predice en "
+                f"promedio {near['mean_predicted']:.1%} y se fue el {near['observed_rate']:.1%} "
+                f"({near['n']} clientes)."
+            ]
+            if near["n"]
+            else []
+        ),
+        "",
+        "![Curva de calibración](calibration.png)",
         "",
         "### Test (usado una sola vez)",
         "",

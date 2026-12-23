@@ -19,6 +19,13 @@ Supuestos: un cliente perdido vale 500, una oferta de retención cuesta 50 y ret
 
 ![Curva precision-recall](reports/precision_recall.png)
 
+### Calibración (predicciones out-of-fold en train)
+
+Brier = 0.1335, frente a 0.1949 de predecir siempre la tasa media (menor es mejor).
+Entre 0.24 y 0.44, la zona del umbral, el modelo predice en promedio 33.3% y se fue el 32.7% (981 clientes).
+
+![Curva de calibración](calibration.png)
+
 ### Test (usado una sola vez)
 
 | Métrica | Valor |

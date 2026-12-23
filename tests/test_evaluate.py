@@ -5,6 +5,7 @@ import pytest
 
 from src.evaluate import (
     break_even_success_rate,
+    calibration_summary,
     cost_threshold,
     net_benefit,
     rule_baseline,
@@ -56,3 +57,20 @@ def test_rule_baseline_flags_only_monthly_fiber_customers():
         }
     )
     assert rule_baseline(customers).tolist() == [1.0, 0.0, 0.0]
+
+
+def test_calibration_summary_measures_brier_and_the_zone_around_the_threshold():
+    y = np.array([0, 0, 1, 1])
+    proba = np.array([0.1, 0.3, 0.4, 0.9])
+    summary = calibration_summary(y, proba, threshold=0.35, half_width=0.1)
+    assert summary["brier"] == pytest.approx((0.01 + 0.09 + 0.36 + 0.01) / 4)
+    assert summary["brier_base_rate"] == pytest.approx(0.25)  # predecir siempre 0.5
+    near = summary["near_threshold"]
+    assert near["n"] == 2  # 0.3 y 0.4
+    assert near["mean_predicted"] == pytest.approx(0.35)
+    assert near["observed_rate"] == pytest.approx(0.5)
+
+
+def test_calibration_summary_without_customers_near_the_threshold():
+    near = calibration_summary([0, 1], [0.1, 0.9], threshold=0.5)["near_threshold"]
+    assert near == {"low": 0.4, "high": 0.6, "n": 0, "mean_predicted": None, "observed_rate": None}
