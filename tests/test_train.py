@@ -23,3 +23,9 @@ def test_train_end_to_end_on_synthetic_data(synthetic_csv, tmp_path):
     assert 0.5 < metrics["test"]["roc_auc"] <= 1.0
     saved = json.loads((reports_dir / "metrics.json").read_text(encoding="utf-8"))
     assert saved["best_model"] == bundle["model_name"]
+    # El beneficio siempre se publica junto a su rival simple y su punto de equilibrio
+    assert {"net_benefit_rule", "break_even_success_rate"} <= set(saved["test"])
+    fixed = {row["success_rate"]: row["net_benefit_fixed"] for row in saved["sensitivity"]}
+    assert fixed[0.3] == saved["test"]["net_benefit_model"]
+    results = (reports_dir / "results.md").read_text(encoding="utf-8")
+    assert "simulación" in results and "Regla: mes a mes con fibra óptica" in results

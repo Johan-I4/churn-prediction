@@ -40,7 +40,14 @@ from sklearn.model_selection import (  # noqa: E402
 )
 
 from .data import DEFAULT_DATA_PATH, load_xy  # noqa: E402
-from .evaluate import classification_summary, net_benefit, pick_threshold  # noqa: E402
+from .evaluate import (  # noqa: E402
+    break_even_success_rate,
+    classification_summary,
+    net_benefit,
+    pick_threshold,
+    rule_baseline,
+    sensitivity,
+)
 from .modeling import get_models  # noqa: E402
 
 SCORING = {
@@ -113,6 +120,14 @@ def plot_pr(y, proba, threshold, path: Path):
     plt.close(fig)
 
 
+def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
+    """Fila Markdown con el resultado de contactar a quienes tienen proba >= umbral."""
+    summary = classification_summary(y, proba, threshold)
+    contacted = int((np.asarray(proba) >= threshold).sum())
+    gain = net_benefit(y, proba, threshold, **cost)
+    return f"| {name} | {contacted} | {summary['precision']:.1%} | {summary['recall']:.1%} | {gain:,.0f} |"
+
+
 def main(argv=None):
     args = parse_args(argv)
     models_dir, reports_dir = Path(args.models_dir), Path(args.reports_dir)
@@ -153,7 +168,21 @@ def main(argv=None):
     test["net_benefit_model"] = net_benefit(y_test, proba_test, threshold, **cost)
     test["net_benefit_contact_all"] = net_benefit(y_test, proba_test, 0.0, **cost)
     test["net_benefit_contact_none"] = 0.0
-    metrics = {"best_model": best_name, "cost_assumptions": cost, "test": test}
+    rule = rule_baseline(X_test)
+    test["net_benefit_rule"] = net_benefit(y_test, rule, 0.5, **cost)
+    test["rule"] = classification_summary(y_test, rule, 0.5)
+    test["break_even_success_rate"] = break_even_success_rate(
+        y_test, proba_test, threshold, args.value_lost, args.offer_cost
+    )
+    sens = sensitivity(
+        y_test, proba_test, threshold, value_lost=args.value_lost, offer_cost=args.offer_cost
+    )
+    metrics = {
+        "best_model": best_name,
+        "cost_assumptions": cost,
+        "test": test,
+        "sensitivity": sens.to_dict(orient="records"),
+    }
     (reports_dir / "metrics.json").write_text(
         json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -190,7 +219,31 @@ def main(argv=None):
         f"| Recall (umbral {threshold:.2f}) | {test['recall']:.4f} |",
         f"| F1 (umbral {threshold:.2f}) | {test['f1']:.4f} |",
         f"| Matriz de confusión (TN/FP/FN/TP) | {cm['tn']} / {cm['fp']} / {cm['fn']} / {cm['tp']} |",
-        f"| Beneficio neto: modelo vs. contactar a todos | {test['net_benefit_model']:.0f} vs. {test['net_benefit_contact_all']:.0f} |",
+        "",
+        "### Beneficio neto en test (simulación)",
+        "",
+        "No es dinero ganado: depende de los supuestos de arriba y el dataset no declara moneda.",
+        "",
+        "| Estrategia | Contactados | Precision | Recall | Beneficio simulado |",
+        "|---|---|---|---|---|",
+        strategy_row(f"Modelo (umbral {threshold:.2f})", y_test, proba_test, threshold, cost),
+        strategy_row("Regla: mes a mes con fibra óptica", y_test, rule, 0.5, cost),
+        strategy_row("Contactar a todos", y_test, proba_test, 0.0, cost),
+        "| No contactar a nadie | 0 | – | – | 0 |",
+        "",
+        "### Sensibilidad a la tasa de éxito de la oferta (test)",
+        "",
+        f"La campaña pierde si la oferta retiene a menos del {test['break_even_success_rate']:.1%} de "
+        f"quienes se iban a ir (umbral {threshold:.2f}). Esa tasa no se midió: es un supuesto.",
+        "",
+        f"| Tasa de éxito | Beneficio con umbral {threshold:.2f} | Umbral recalculado C/(s·V) "
+        "| Beneficio con umbral recalculado |",
+        "|---|---|---|---|",
+        *(
+            f"| {r.success_rate:.2f} | {r.net_benefit_fixed:,.0f} | {r.threshold_recomputed:.2f} "
+            f"| {r.net_benefit_recomputed:,.0f} |"
+            for r in sens.itertuples()
+        ),
         "",
     ]
     (reports_dir / "results.md").write_text("\n".join(md), encoding="utf-8")
