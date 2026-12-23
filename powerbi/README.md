@@ -2,27 +2,14 @@
 
 Una página sobre el proyecto de churn: cuánto se pierde, dónde se concentra y a quién conviene contactar primero. Los datos salen de un script del repo (`src/export_dashboard_data.py`), probado con `pytest`; el dashboard solo los muestra.
 
-## Pendiente de retocar en Power BI Desktop
-
-La captura todavía muestra nombres de columna como subtítulo (`por tenure_range`) y la etiqueta «Global» muy cerca de los datos. Estos cambios se hacen a mano, en Formato del objeto visual:
-
-| Visual | Título | Subtítulo |
-|---|---|---|
-| Columnas por `Contract` | Churn por tipo de contrato | Desactivado |
-| Columnas por `tenure_range` | Churn por antigüedad | Desactivado |
-| Barras por `PaymentMethod` | Churn por método de pago | Desactivado |
-| Columnas por `risk_level` | Clientes por nivel de riesgo | Desactivado |
-
-En las tres gráficas de churn, Panel de análisis > Línea de valor constante: desactiva la etiqueta «Global». Para que se siga entendiendo, añade al subtítulo de la página «línea gris: churn global (26.54 %)». Después guarda el `.pbix` y reemplaza `captura_dashboard.png`.
-
-## Estado de validación (2026-11-24)
+## Estado de validación (2026-12-23)
 
 | Parte | Estado |
 |---|---|
 | Script de exportación (`tests/test_export_dashboard_data.py`) | Se comprueba en cada pull request con GitHub Actions |
 | Cifras de los CSV contra el README (7,043 clientes, 26.54 %, segmentos) | Comprobado (2026-11-24) con pandas, pytest y Power BI |
 | Medidas DAX (`medidas.dax`) y Power Query (`consultas.m`) | Comprobado (2026-11-24) en Power BI Desktop (`churn_dashboard.pbix`) |
-| Cómo se ve el dashboard, colores, legibilidad y archivo `.pbix` (451 KB) | Comprobado (2026-11-24): publicado en `captura_dashboard.png` y `churn_dashboard.pbix` |
+| Cómo se ve el dashboard, colores, legibilidad y archivo `.pbix` (455 KB) | Comprobado (2026-12-23): publicado en `captura_dashboard.png` y `churn_dashboard.pbix` |
 
 ## Archivos
 
@@ -31,8 +18,8 @@ powerbi/
 ├── README.md                 # esta guía
 ├── medidas.dax               # medidas DAX completas
 ├── consultas.m               # Power Query (M) de las 2 tablas
-├── captura_dashboard.png     # captura validada del dashboard (1280 × 720)
-├── churn_dashboard.pbix      # archivo de Power BI Desktop (451 KB)
+├── captura_dashboard.png     # captura validada del dashboard
+├── churn_dashboard.pbix      # archivo de Power BI Desktop (455 KB)
 └── data/                     # CSV generados (no se suben a GitHub)
     ├── clientes.csv
     └── resumen_modelo.csv
@@ -141,7 +128,7 @@ Guarda como `powerbi\churn_dashboard.pbix`. Con la página abierta: Archivo > Ex
 
 ## Lista de verificación contra el README
 
-Comprobado en Power BI Desktop el 2026-11-24 (filas 1–6, 10 y 12 visibles en `captura_dashboard.png`; filas 7–9, 11 y 13 validadas con segmentadores y tabla auxiliar de verificación).
+Comprobado en Power BI Desktop el 2026-11-24 (filas 7–9, 11 y 13 con segmentadores y tabla auxiliar de verificación). Las filas 1–6, 10 y 12 se volvieron a comprobar el 2026-12-23 en la captura actual, `captura_dashboard.png`.
 
 | # | Dónde mirar | Debe salir | Origen de la cifra | Estado |
 |---|---|---|---|---|
@@ -163,7 +150,7 @@ Si la fila 10 y la 11 no coinciden, el dashboard está mezclando filas de train:
 
 ## ¿PBIX o PBIP?
 
-- **`.pbix`**: un solo archivo binario que incluye los datos. Con 7,043 filas pesa **451 KB** (ya medido y versionado en este repositorio). Súbelo solo si queda en pocos MB y acepta que cada guardado es un binario nuevo en el historial de Git.
+- **`.pbix`**: un solo archivo binario que incluye los datos. Con 7,043 filas pesa **455 KB** (ya medido y versionado en este repositorio). Súbelo solo si queda en pocos MB y acepta que cada guardado es un binario nuevo en el historial de Git.
 - **PBIP (proyecto de Power BI)**: carpeta de texto (modelo semántico y reporte como archivos), pensada para Git: los cambios se ven en un diff y las revisiones son legibles. Archivo > Guardar como > Proyecto de Power BI (*Power BI Project*); puede requerir activar su función en Opciones > Características en vista previa (*Preview features*) según tu versión. Conviene si vas a seguir editando el dashboard.
 - **Recomendación**: para un portafolio, el `.pbix` pequeño más la captura PNG es lo más simple. Si prefieres revisar cambios con Git, usa PBIP.
 - **Lo que no pude verificar**: si PBIP es hoy estable o sigue en vista previa (la documentación de Microsoft que consulté no lo indica), qué versión exacta de Power BI Desktop lo requiere, y cómo se comporta con tu ruta `RutaDatos`. Lo que sí dice esa documentación: Power BI Desktop crea un `.gitignore` con `**/.pbi/localSettings.json` y `**/.pbi/cache.abf` (ya están en el `.gitignore` del repo), usa CRLF (configura `git config core.autocrlf true`), no se puede guardar en OneDrive/SharePoint y en Windows conviene una ruta corta (límite de 260 caracteres).
