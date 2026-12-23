@@ -43,7 +43,8 @@ def _parse_conditions(line: str) -> tuple[str, ...] | None:
     match = re.match(r"^<!--\s*aplica:\s*(.*?)\s*-->$", line.strip())
     if not match:
         return None
-    conditions = tuple(part.strip() for part in match.group(1).split(";"))
+    # Sin espacios alrededor de los signos: "One year | Two year" equivale a "One year|Two year"
+    conditions = tuple(re.sub(r"\s*(<=|=|\||;)\s*", r"\1", match.group(1)).split(";"))
     for condition in conditions:
         if not re.fullmatch(r"\w+(<=\d+|=[^=]+)", condition):
             raise ValueError(f"Condición 'aplica' inválida: '{condition}' (usa columna=valor o columna<=número)")
@@ -82,7 +83,7 @@ def split_markdown(text: str, source: str) -> list[Chunk]:
             if found is None:
                 lines.append(line)
             else:
-                conditions = found
+                conditions += found
     flush()
     return chunks
 
