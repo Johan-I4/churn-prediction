@@ -173,8 +173,10 @@ Los contratos de entrada y salida están definidos con Pydantic v2 ([`src/schema
 **Cómo funciona `/explain`:**
 
 - **Factores exactos:** en regresión logística, `logit = intercepto + Σ coeficiente × valor`. Cada término es la contribución de una variable ([`src/explain.py`](src/explain.py)), y una prueba verifica que la suma reproduce `predict_proba`. No son valores SHAP.
-- **RAG mínimo:** [`src/rag/`](src/rag/) divide `docs/knowledge/*.md` por encabezados y recupera los 3 fragmentos más parecidos con TF-IDF. No usa embeddings.
-- **Texto:** por defecto, plantilla determinista (`LLM_BACKEND=template`, sin red). Hay un backend opcional con la API de Anthropic ([`prompts/explicar_churn.md`](prompts/explicar_churn.md)); si falla, la API vuelve a la plantilla.
+- **Variables redundantes, juntas:** el cargo mensual se deduce de los servicios (R² = 0.999) y el cargo total de antigüedad × cargo mensual (R² = 0.999), así que su reparto individual no significa nada. Se muestran sumadas en dos factores, con el detalle en `components`.
+- **RAG mínimo:** [`src/rag/`](src/rag/) divide `docs/knowledge/*.md` por encabezados y recupera los fragmentos más parecidos con TF-IDF. No usa embeddings. Antes descarta los datos de segmentos a los que el cliente no pertenece.
+- **Fuentes que sí influyeron:** `context_sources` cita solo los fragmentos que recibió quien redactó el texto (1 la plantilla, 3 el backend externo).
+- **Texto:** por defecto, plantilla determinista (`LLM_BACKEND=template`, sin red). Hay un backend opcional con la API de Anthropic ([`prompts/explicar_churn.md`](prompts/explicar_churn.md)); si falla, la API vuelve a la plantilla. Ese backend solo se ha probado con un cliente falso, no contra la API real.
 - **Credenciales:** solo por variables de entorno; `.env` está en `.gitignore` y `.dockerignore`.
 
 ## Cómo ejecutarlo
@@ -278,7 +280,7 @@ python -m src.tune             # ajusta los árboles; tarda bastante y no hace f
 - Dataset público y estático; en producción haría falta monitorear *data drift* y reentrenar periódicamente.
 - El umbral `0.34` depende de los supuestos de costos y de la tasa de éxito de la oferta.
 - El modelo mide asociación, no causalidad: cambiar el tipo de contrato no garantiza por sí solo que el cliente se quede.
-- Las contribuciones de `/explain` también son asociaciones; variables correlacionadas (cargo mensual, cargo total, antigüedad) pueden mostrar signos contraintuitivos si se leen por separado.
+- Las contribuciones de `/explain` también son asociaciones; las variables más redundantes se muestran agrupadas, pero el signo de un factor no indica qué pasaría si se cambiara.
 - La búsqueda de hiperparámetros es acotada (20 combinaciones por modelo); una más amplia podría encontrar árboles algo mejores.
 
 ## Próximos pasos

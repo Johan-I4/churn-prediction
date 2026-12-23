@@ -100,18 +100,31 @@ class PredictionResponse(BaseModel):
     threshold: float
 
 
+class FactorComponent(BaseModel):
+    feature: str
+    label: str
+    value: str
+    contribution: float
+
+
 class FactorOut(BaseModel):
     feature: str
     label: str
     value: str
     contribution: float = Field(description="Contribución al log-odds (positiva = aumenta el riesgo)")
     effect: Literal["aumenta", "reduce"]
+    components: list[FactorComponent] = Field(
+        default_factory=list,
+        description="Variables sumadas en este factor porque miden casi lo mismo (vacío si es una sola)",
+    )
 
 
 class ExplainResponse(PredictionResponse):
     factors_up: list[FactorOut]
     factors_down: list[FactorOut]
-    context_sources: list[str] = Field(description="Fragmentos recuperados por el RAG (archivo#título)")
+    context_sources: list[str] = Field(
+        description="Fragmentos del RAG que recibió quien redactó el texto (archivo#título)"
+    )
     explanation: str
     backend: str = Field(description="Backend que redactó el texto: template o anthropic")
     fallback_reason: str | None = Field(

@@ -12,6 +12,7 @@ Selección con la variable LLM_BACKEND: `template` (defecto), `anthropic` o `aut
 from __future__ import annotations
 
 import os
+import re
 from typing import Protocol
 
 from .explain import ExplanationCase, Factor
@@ -24,12 +25,19 @@ class LLMConfigError(RuntimeError):
 
 class Explainer(Protocol):
     name: str
+    max_context: int  # fragmentos del RAG que usa: la API solo cita esos
 
     def explain(self, case: ExplanationCase) -> str: ...
 
 
 def _fmt_factors(factors: list[Factor]) -> str:
     return "; ".join(f"{f.label} = {f.value} ({f.contribution:+.2f})" for f in factors)
+
+
+def first_sentence(chunk_text: str) -> str:
+    """Primera oración del cuerpo de un fragmento («título», salto de línea y cuerpo)."""
+    _, _, body = chunk_text.partition("\n")
+    return re.split(r"(?<=\.)\s+", body.strip(), maxsplit=1)[0]
 
 
 def build_user_message(case: ExplanationCase) -> str:
@@ -53,6 +61,7 @@ class TemplateBackend:
     """Redacción determinista, sin LLM."""
 
     name = "template"
+    max_context = 1
 
     def explain(self, case: ExplanationCase) -> str:
         verdict = (
@@ -65,6 +74,8 @@ class TemplateBackend:
             parts.append(f"Lo que más aumenta el riesgo: {_fmt_factors(case.factors_up)}.")
         if case.factors_down:
             parts.append(f"Lo que más lo reduce: {_fmt_factors(case.factors_down)}.")
+        if case.context:
+            parts.append(f"Referencia del proyecto: {first_sentence(case.context[0])}")
         parts.append(
             "Son asociaciones del modelo (contribuciones al log-odds), no causas: "
             "cambiar un factor no garantiza que el cliente se quede."
@@ -76,6 +87,7 @@ class AnthropicBackend:
     """Redacción con la API de Anthropic. El cliente se puede inyectar (pruebas con mock)."""
 
     name = "anthropic"
+    max_context = 3
 
     def __init__(self, model: str | None = None, client=None, max_tokens: int = 400):
         self.model = model or os.getenv("LLM_MODEL")

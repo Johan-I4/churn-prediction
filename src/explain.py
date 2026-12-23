@@ -11,6 +11,10 @@ Interpretación de las contribuciones:
 - Variables numéricas: están estandarizadas, la contribución es respecto al promedio del train.
 - Variables categóricas: solo aporta la categoría que tiene el cliente (las demás valen 0).
 - Son asociaciones del modelo, no causas.
+
+La suma es exacta, pero el reparto entre variables que miden lo mismo no significa nada por separado:
+el cargo mensual se deduce casi por completo de los servicios (R² = 0.999) y el cargo total de
+antigüedad × cargo mensual (R² = 0.999). Por eso `top_factors` las presenta sumadas (`FACTOR_GROUPS`).
 """
 from __future__ import annotations
 
@@ -20,7 +24,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
-from .features import add_features
+from .features import SERVICE_COLUMNS, add_features
 
 FEATURE_LABELS = {
     "SeniorCitizen": "Adulto mayor",
@@ -48,6 +52,19 @@ FEATURE_LABELS = {
 }
 
 
+# Variables que miden lo mismo y se muestran como un solo factor: {clave: (etiqueta, variables)}.
+FACTOR_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "tenure_group": (
+        "Antigüedad y facturación acumulada",
+        ("tenure", "is_new_customer", "monthly_per_tenure", "TotalCharges"),
+    ),
+    "services_group": (
+        "Servicios contratados y cargo mensual",
+        ("InternetService", *SERVICE_COLUMNS, "n_services", "MonthlyCharges"),
+    ),
+}
+
+
 class UnsupportedModelError(TypeError):
     """El modelo guardado no es una regresión logística: no hay explicación exacta."""
 
@@ -58,6 +75,7 @@ class Factor:
     label: str  # nombre legible, p. ej. "Contrato"
     value: str  # valor del cliente, p. ej. "Month-to-month"
     contribution: float  # contribución al log-odds (positiva = aumenta el riesgo)
+    components: tuple[Factor, ...] = ()  # variables que suma, si es un grupo de FACTOR_GROUPS
 
     @property
     def effect(self) -> str:
@@ -134,13 +152,51 @@ def explain_customer(pipeline, customer: pd.DataFrame) -> Explanation:
     return Explanation(intercept=float(model.intercept_[0]), factors=factors)
 
 
+def group_value(group: str, values: dict[str, str]) -> str:
+    """Resumen legible de un grupo a partir de los valores ya formateados de sus variables."""
+    if group == "tenure_group":
+        return f"{values['tenure']} {'mes' if values['tenure'] == '1' else 'meses'}"
+    internet = "Sin internet" if values["InternetService"] == "No" else values["InternetService"]
+    noun = "servicio" if values["n_services"] == "1" else "servicios"
+    return f"{internet}, {values['n_services']} {noun}, cargo mensual {values['MonthlyCharges']}"
+
+
+def group_factors(factors: list[Factor]) -> list[Factor]:
+    """Suma las variables de cada grupo de FACTOR_GROUPS y reordena por |contribución|.
+
+    La contribución total no cambia: solo se presenta junto lo que el modelo no puede separar.
+    """
+    by_feature = {f.feature: f for f in factors}
+    grouped = []
+    for key, (label, features) in FACTOR_GROUPS.items():
+        parts = tuple(by_feature.pop(name) for name in features if name in by_feature)
+        if parts:
+            values = {f.feature: f.value for f in parts}
+            total = sum(f.contribution for f in parts)
+            parts = tuple(sorted(parts, key=lambda f: abs(f.contribution), reverse=True))
+            grouped.append(Factor(key, label, group_value(key, values), total, parts))
+    grouped.extend(by_feature.values())
+    return sorted(grouped, key=lambda f: abs(f.contribution), reverse=True)
+
+
 def top_factors(explanation: Explanation, k: int = 3) -> tuple[list[Factor], list[Factor]]:
-    """(k factores que más aumentan el riesgo, k factores que más lo reducen)."""
-    up = [f for f in explanation.factors if f.contribution > 0][:k]
-    down = [f for f in explanation.factors if f.contribution < 0][:k]
+    """(k factores que más aumentan el riesgo, k que más lo reducen), con las redundantes agrupadas."""
+    factors = group_factors(explanation.factors)
+    up = [f for f in factors if f.contribution > 0][:k]
+    down = [f for f in factors if f.contribution < 0][:k]
     return up, down
 
 
 def retrieval_query(factors: list[Factor]) -> str:
-    """Texto de consulta para el recuperador a partir de los factores más relevantes."""
-    return " ".join(f"{f.label} {f.feature} {f.value}" for f in factors)
+    """Texto de consulta para el recuperador a partir de los factores más relevantes.
+
+    De cada grupo usa solo su primera variable (antigüedad, tipo de internet): con todas, la
+    consulta se parecía siempre al fragmento que enumera las variables correlacionadas.
+    """
+    parts = []
+    for f in factors:
+        if f.components:
+            representative = FACTOR_GROUPS[f.feature][1][0]
+            f = next(c for c in f.components if c.feature == representative)
+        parts.append(f"{f.label} {f.feature} {f.value}")
+    return " ".join(parts)

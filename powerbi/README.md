@@ -42,7 +42,7 @@ Dos tablas, **sin relaciones** (a propósito: `resumen_modelo` es una tabla de p
 | `churn_probability` | Probabilidad del modelo (sin redondear) |
 | `predicted_churn` | 1 si la probabilidad ≥ umbral guardado en el modelo (0.34) |
 | `risk_level` / `risk_order` | Bajo (p < 0.17), Medio (0.17 ≤ p < 0.34), Alto (0.34 ≤ p < 0.68), Muy alto (p ≥ 0.68) y su orden 1–4 |
-| `top_factor_*` | Factor que más sube el riesgo del cliente (`src/explain.py`, contribución exacta de la regresión logística) |
+| `top_factor_*` | Factor que más sube el riesgo del cliente (`src/explain.py`, contribución exacta de la regresión logística). Las variables redundantes van sumadas en `tenure_group` (antigüedad y facturación) y `services_group` (servicios y cargo mensual) |
 
 **`resumen_modelo`** (1 fila): `threshold`, `n_train`, `n_test` y las métricas del test (`test_roc_auc`, `test_precision`, `test_recall`, `test_f1`, `test_accuracy`, matriz de confusión), tomadas de `reports/metrics.json`.
 
@@ -51,7 +51,7 @@ Dos tablas, **sin relaciones** (a propósito: `resumen_modelo` es una tabla de p
 - **Leakage.** El modelo vio el 80 % de los clientes. Los 7,043 están puntuados para poder priorizar, pero **AUC, precision y recall solo salen del test**. Antes de exportar, el script recalcula esas tres métricas con las filas `split = test` y se detiene si no coinciden con `metrics.json` (así detecta una semilla o un `--test-size` distinto).
 - **Churn %, clientes e ingreso en bajas** son datos reales de los 7,043 clientes; no dependen del modelo.
 - **Niveles de riesgo.** Los cortes (0.5× y 2× el umbral) son una decisión de diseño anclada al umbral, no un resultado estadístico. Para las filas `train` las probabilidades son *in-sample*: sirven para priorizar, no para medir desempeño.
-- **Factor principal.** Las contribuciones numéricas se miden contra el promedio del train y variables correlacionadas (cargo mensual, cargo total, antigüedad) pueden dar signos contraintuitivos. Son asociaciones, no causas. Si algún día el modelo deja de ser regresión logística, esas columnas salen vacías.
+- **Factor principal.** Las contribuciones numéricas se miden contra el promedio del train. Cargo mensual, cargo total, antigüedad y servicios miden casi lo mismo, así que se suman en dos grupos antes de elegir el principal. Son asociaciones, no causas. Si algún día el modelo deja de ser regresión logística, esas columnas salen vacías.
 - **Moneda.** El dataset no declara moneda; el dashboard muestra el ingreso sin símbolo.
 
 ## Paso a paso (PowerShell y Power BI Desktop)
