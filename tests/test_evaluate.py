@@ -1,4 +1,6 @@
 """Pruebas de los supuestos de costos: punto de equilibrio, sensibilidad y regla simple."""
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,6 +13,7 @@ from src.evaluate import (
     rule_baseline,
     sensitivity,
 )
+from src.train import to_json
 
 # 4 contactados con umbral 0.5: 3 se iban de verdad y 1 no.
 Y = np.array([1, 1, 1, 0, 0, 1])
@@ -34,6 +37,10 @@ def test_break_even_success_rate_makes_net_benefit_zero():
 
 def test_break_even_is_infinite_without_true_positives():
     assert break_even_success_rate([0, 0], [0.9, 0.9], 0.5) == float("inf")
+
+
+def test_infinite_break_even_is_saved_as_null_because_json_has_no_infinity():
+    assert json.loads(to_json({"a": [float("inf"), 0.5], "b": {"c": float("nan")}})) == {"a": [None, 0.5], "b": {"c": None}}
 
 
 def test_sensitivity_compares_fixed_and_recomputed_threshold():
