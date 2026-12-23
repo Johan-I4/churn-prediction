@@ -120,6 +120,19 @@ def plot_pr(y, proba, threshold, path: Path):
     plt.close(fig)
 
 
+def to_json(data: object) -> str:
+    """JSON estándar: los valores no finitos (inf, nan) se guardan como null."""
+
+    def clean(value: object) -> object:
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        return None if isinstance(value, float) and not np.isfinite(value) else value
+
+    return json.dumps(clean(data), indent=2, ensure_ascii=False, allow_nan=False)
+
+
 def strategy_row(name: str, y, proba, threshold: float, cost: dict) -> str:
     """Fila Markdown con el resultado de contactar a quienes tienen proba >= umbral."""
     summary = classification_summary(y, proba, threshold)
@@ -184,7 +197,7 @@ def main(argv=None):
         "sensitivity": sens.to_dict(orient="records"),
     }
     (reports_dir / "metrics.json").write_text(
-        json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
+        to_json(metrics), encoding="utf-8"
     )
 
     cm = test["confusion_matrix"]
